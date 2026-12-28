@@ -141,18 +141,18 @@ public static class Diagnostics
         catch { return false; }
     }
 
-    internal static DiagFinding DiskSpaceFinding(string name, long free, long total, bool isSystem, Metrics metrics)
+    internal static DiagFinding DiskSpaceFinding(ScanVolume volume, Metrics metrics)
     {
-        var level = DiskSpace.Level(free, total, isSystem);
-        if (level is not (Severity.Bad or Severity.Warn)) return null;
-        double percent = 100.0 * free / total;
-        string text = L.F("Свободно {0} из {1}.", Fmt.Size(free), Fmt.Size(total));
-        if (level == Severity.Bad && percent < 10) text += HardwareChecks.SsdFullNote(metrics, name);
+        if (!volume.LowSpace) return null;
+        var level = volume.SpaceLevel;
+        string name = volume.Letter + ":";
+        string text = L.F("Свободно {0} из {1}.", volume.FreeText, Fmt.Size(volume.Total));
+        if (level == Severity.Bad && volume.FreePct < 10) text += HardwareChecks.SsdFullNote(metrics, name);
         return new DiagFinding
         {
             Level = level,
             Title = level == Severity.Bad ? L.F("На диске {0} почти нет места", name) : L.F("На диске {0} мало места", name),
-            Detail = text, Count = Pct(percent),
+            Detail = text, Count = Pct(volume.FreePct),
             Link = "tab:Очистка", LinkText = L.T("Освободить место — на вкладке «Очистка»")
         };
     }
@@ -247,18 +247,10 @@ public static class Diagnostics
         else if (disks.Count == 0)
             Add(Severity.Info, L.T("Состояние дисков недоступно"), L.T("Температуру и износ дисков видно только с правами администратора."));
 
-        foreach (var drive in DriveInfo.GetDrives())
+        foreach (var volume in DiskSpace.FixedVolumes())
         {
-            // Диск, который пропал или заблокирован (BitLocker, отключённый USB) между перечислением и запросом, бросает
-            // исключение — без этой защиты из-за одного диска не показывалась вся «Диагностика».
-            try
-            {
-                if (drive.DriveType != DriveType.Fixed || !drive.IsReady) continue;
-                var finding = DiskSpaceFinding(drive.Name.TrimEnd('\\'), drive.AvailableFreeSpace, drive.TotalSize,
-                    drive.Name[..1].Equals(DiskCheck.SystemLetter, StringComparison.OrdinalIgnoreCase), metrics);
-                if (finding != null) found.Add(finding);
-            }
-            catch { }
+            var finding = DiskSpaceFinding(volume, metrics);
+            if (finding != null) found.Add(finding);
         }
 
         // --- Память ---

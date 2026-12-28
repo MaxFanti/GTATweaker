@@ -88,7 +88,17 @@ public sealed class ScanVolume
     public long Total, Free;
     public bool IsSystem;
     public double FreePct => Total > 0 ? 100.0 * Free / Total : 0;
-    public Severity SpaceLevel => DiskSpace.Level(Free, Total, IsSystem);
+    public Severity SpaceLevel => DiskSpace.Level(Free, Total);
+    public bool LowSpace => SpaceLevel is Severity.Warn or Severity.Bad;
+    // При округлении 14,99 ГБ до 15,0 ГБ предупреждение выглядело бы ошибочным.
+    public string FreeText
+    {
+        get
+        {
+            string size = Fmt.Size(Free);
+            return LowSpace && size == Fmt.Size(DiskSpace.WarningLimit) ? "< " + size : size;
+        }
+    }
 }
 
 public sealed class ScanMonitor
@@ -654,17 +664,7 @@ public static class SystemScan
     private static string StepDisks(Ctx c)
     {
         var r = c.R;
-        string sysLetter = (Path.GetPathRoot(Environment.GetFolderPath(Environment.SpecialFolder.Windows)) ?? "C:\\")[..1].ToUpperInvariant();
-
-        foreach (var d in DriveInfo.GetDrives())
-        {
-            try
-            {
-                if (d.DriveType != DriveType.Fixed || !d.IsReady) continue;
-                r.Volumes.Add(new ScanVolume { Letter = d.Name[..1].ToUpperInvariant(), Total = d.TotalSize, Free = d.AvailableFreeSpace, IsSystem = d.Name[..1].Equals(sysLetter, StringComparison.OrdinalIgnoreCase) });
-            }
-            catch { }
-        }
+        r.Volumes.AddRange(DiskSpace.FixedVolumes());
 
         var st = c.StorageData;
         string sysDisk = st is JsonElement s0 && s0.TryGetProperty("Sys", out var sv) && sv.ValueKind == JsonValueKind.Number ? sv.GetInt32().ToString() : "";
@@ -723,15 +723,15 @@ public static class SystemScan
         // Место
         foreach (var v in r.Volumes.OrderByDescending(v => v.IsSystem))
         {
-            string text = L.F("Свободно {0} из {1}.", Fmt.Size(v.Free), Fmt.Size(v.Total));
+            string text = L.F("Свободно {0} из {1}.", v.FreeText, Fmt.Size(v.Total));
             var level = v.SpaceLevel;
             if (v.IsSystem && level == Severity.Bad)
                 c.Add(Severity.Bad, L.F("На системном диске {0}: почти нет места", v.Letter),
                     text + " " + L.T("Windows и играм нужно место под обновления, файл подкачки и кэш шейдеров."), "tab:Очистка");
             else if (v.IsSystem && level == Severity.Warn)
                 c.Add(Severity.Warn, L.F("На системном диске {0}: мало места", v.Letter), text + " " + L.T("Для крупных обновлений Windows и игр может понадобиться больше места."), "tab:Очистка");
-            else if (!v.IsSystem && level == Severity.Bad)
-                c.Add(Severity.Warn, L.F("Диск {0}: заполнен на {1:0} %", v.Letter, 100 - v.FreePct), text + " " + L.T("Игры на почти заполненном диске могут не обновиться: обновлениям нужно свободное место."));
+            else if (!v.IsSystem && v.LowSpace)
+                c.Add(Severity.Warn, L.F("На диске {0}: мало места", v.Letter), text + " " + L.T("Для обновления игр может понадобиться больше места."));
         }
 
         // Состояние
@@ -1196,7 +1196,7 @@ public static class SystemScan
         {
             var top = sizes.Where(x => x.Value >= 100L << 20).OrderByDescending(x => x.Value).Take(2).ToList();
             var sysVol = r.Volumes.FirstOrDefault(v => v.IsSystem);
-            bool tight = sysVol?.SpaceLevel is Severity.Bad or Severity.Warn;
+            bool tight = sysVol?.LowSpace == true;
             c.Add(r.JunkBytes >= 10L << 30 || tight ? Severity.Warn : Severity.Info, L.F("Временные файлы и кэш: {0}", Fmt.Size(r.JunkBytes)),
                 (top.Count > 0 ? L.F("Больше всего — {0}.", string.Join(L.Pick(" и ", " and "), top.Select(x => Q(L.T(x.Key)) + $" ({Fmt.Size(x.Value)})"))) + " " : "") +
                 L.T("Посмотреть по видам и удалить — на вкладке «Очистка»."), "tab:Очистка");

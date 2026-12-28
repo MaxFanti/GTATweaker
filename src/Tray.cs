@@ -213,8 +213,7 @@ public sealed class TrayIcon : IDisposable
 }
 
 /// <summary>
-/// Предупреждения: перегрев видеокарты, нехватка памяти, мало места на системном диске.
-/// Срабатывают, только если состояние держится несколько замеров подряд, и не чаще раза в 10 минут каждое.
+/// Перегрев и нехватку памяти проверяем несколько замеров подряд, диски — раз в пять минут.
 /// </summary>
 public sealed class Alerts
 {
@@ -247,17 +246,17 @@ public sealed class Alerts
             tray.Notify(L.T("Заканчивается память"), L.F("Доступно {0:0.0} ГБ. Закройте тяжёлые программы — список на вкладке «Оптимизация».", ramAvailGb), true);
         }
 
-        // Диск проверяется раз в пять минут, предупреждение - не чаще раза в сутки.
+        // Одно уведомление обо всех дисках не чаще раза в сутки.
         if (++diskTicks % 200 == 1 && now - lastDisk > TimeSpan.FromHours(24))
         {
             try
             {
-                var drive = new DriveInfo(Path.GetPathRoot(Environment.SystemDirectory));
-                long free = drive.AvailableFreeSpace;
-                if (DiskSpace.Level(free, drive.TotalSize, isSystem: true) == Severity.Bad)
+                var low = DiskSpace.FixedVolumes().Where(v => v.LowSpace).OrderBy(v => v.Free).ToList();
+                if (low.Count > 0)
                 {
                     lastDisk = now;
-                    tray.Notify(L.T("Мало места на системном диске"), L.F("Свободно {0}. Вкладка «Очистка» покажет, что можно удалить.", Fmt.Size(free)), true);
+                    string disks = string.Join(", ", low.Select(v => $"{v.Letter}: {v.FreeText}"));
+                    tray.Notify(L.T("Мало места на диске"), L.F("Свободно {0}. Вкладка «Очистка» покажет, что можно удалить.", disks), true);
                 }
             }
             catch { }

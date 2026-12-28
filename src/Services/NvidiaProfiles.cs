@@ -438,7 +438,7 @@ public static class NvidiaProfiles
             cache.Why = L.T("Место на диске под готовые шейдеры. Когда его мало, шейдеры крупных игр вытесняют друг друга и собираются заново — отсюда рывки.");
             bool small = v.CacheKnown && v.CacheMb != CacheUnlimited && v.CacheMb < CacheTenGb;
             if (small && ctx.FreeGb >= 40) { cache.ToText = CacheText(CacheTenGb); cache.Writes.Add((ShaderCacheSize, CacheTenGb)); }
-            else cache.Remark = small ? L.T("на диске мало места") : L.T("менять не нужно");
+            else cache.Remark = small ? L.T("для увеличения кэша рекомендуем 40 ГБ свободного места") : L.T("менять не нужно");
             rows.Add(cache);
         }
         return rows;

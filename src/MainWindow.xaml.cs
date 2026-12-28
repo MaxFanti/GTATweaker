@@ -795,7 +795,7 @@ public partial class MainWindow : Window
                 long free = d.AvailableFreeSpace, total = d.TotalSize;
                 vm.FreeText = L.F("{0} свободно", Fmt.Size(free));
                 vm.Fraction = total > 0 ? 1 - (double)free / total : 0;
-                vm.BarBrush = DiskSpace.Level(free, total, letter[..1].Equals(DiskCheck.SystemLetter, StringComparison.OrdinalIgnoreCase)) switch
+                vm.BarBrush = DiskSpace.Level(free, total) switch
                 {
                     Severity.Bad => Palette.Bad,
                     Severity.Warn => Palette.Warn,

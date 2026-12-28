@@ -136,7 +136,7 @@ public sealed class DisksPanel : UserControl, ISystemPanel
             {
                 double used = 1 - (double)free / total;
                 info.Children.Add(new Meter { Value = used, Height = 5, Margin = new Thickness(0, 6, 0, 0),
-                    Kind = DiskSpace.Level(free, total, isSys) is Severity.Bad or Severity.Warn ? PkKind.Warn : PkKind.Accent });
+                    Kind = DiskSpace.Level(free, total) is Severity.Bad or Severity.Warn ? PkKind.Warn : PkKind.Accent });
             }
         }
         catch (IOException) { info.Children.Add(Bits.Caption(L.T("Сведения о свободном месте недоступны."))); }

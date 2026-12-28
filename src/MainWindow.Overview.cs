@@ -314,7 +314,7 @@ public partial class MainWindow
                 CompHero.Unit = L.T("ГБ своб."); CompHero.Format = "0";
                 long free = sys?.AvailableFreeSpace ?? 0, total = sys?.TotalSize ?? 0;
                 CompHero.Value = total > 0 ? free / Fmt.Gib : double.NaN;
-                CompHero.Foreground = DiskSpace.Level(free, total, isSystem: true) is Severity.Bad or Severity.Warn ? Palette.Warn : Palette.Ink1;
+                CompHero.Foreground = DiskSpace.Level(free, total) is Severity.Bad or Severity.Warn ? Palette.Warn : Palette.Ink1;
                 SetRow(0, total <= 0 ? "—" : L.F("{0:0} %  из {1}", 100.0 * free / total, Fmt.Size(total)));
                 var disks = metrics.Disks;
                 // То же правило, что в «Диагностике» (PhysDisk.Bad): ошибки чтения и износ — тоже не «исправен».
