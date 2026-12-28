@@ -620,7 +620,9 @@ public partial class ProgramsPanel : UserControl, ISystemPanel
     {
         Result.SetResourceReference(TextBlock.ForegroundProperty, "Ink3");
         if (GameFinder.StartScan()) Result.Text = L.T("Поиск начат: он идёт в фоне и почти не нагружает диск. Список обновится сам.");
-        else if (GameHooks.InGame) Result.Text = L.T("Во время игры диски не обходятся — поиск начнётся после неё.");
+        else if (GameHooks.InGame)
+            Result.Text = host.BlockedByGame("Чтобы не нагружать диск, GTATweaker начнёт поиск игр автоматически после выхода из игры.")
+                ?? "Поиск игр отложен до выхода из игры.";
         UpdateScanState();
     }
 

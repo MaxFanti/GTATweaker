@@ -122,7 +122,7 @@ public sealed class ScenariosPanel : UserControl, ISystemPanel
         Task.Run(() => DisplayCheck.ReadScreens()).ContinueWith(t => host.Ui(() => { screens = t.IsCompletedSuccessfully ? t.Result : new(); Load(); }));
     }
 
-    private void Load()
+    internal void Load()
     {
         loading = true;
         var s = host.Settings;

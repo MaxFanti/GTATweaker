@@ -552,13 +552,15 @@ public partial class MainWindow
                 pages[i].Visibility = i == page ? Visibility.Visible : Visibility.Collapsed;
             UpdateSheetNo();
         }
-        sections.AddRange(SystemSections.Build(() => null, () => { }));
+        StartupHolder.Children.Remove(StartupBody);
+        sections.AddRange(SystemSections.Build(() => StartupBody, () => { }));
         BindSystemCatalog();
         Open(PgSystem);
         render("system-compact", 1000, 640);
         double compactWidth = PageSystem.ActualWidth;
         check("Система · все группы и ссылки на параметры памяти", SystemGroups.Items.Count == 4 && RamLinks.Items.Count == 2);
         render("system", 1200, 820);
+        CheckSystemControls(check, render);
 
         void Preview(string name, ScrollViewer scroll)
         {

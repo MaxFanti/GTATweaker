@@ -157,10 +157,10 @@ public static class PowerAuto
             try
             {
                 var s = host.Settings;
-                string mode = ModeOf(s);
                 bool changed = false;
                 lock (Gate)
                 {
+                    string mode = ModeOf(s);
                     if (battery)
                     {
                         if (!OnBattery()) return;
@@ -496,22 +496,67 @@ public static class PowerAuto
         return true;
     }
 
-    private static void Remember(AppSettings s, string text)
+    private static bool Remember(AppSettings s, string text)
     {
         s.Set(KeyLast, DateTime.Now.ToString("o", CultureInfo.InvariantCulture));
         s.Set(KeyLastText, text);
-        Save(s);
+        return Save(s);
     }
 
     // Запись настроек под тем же замком, что и AppSettings.Set: другой раздел не изменит словарь посреди сохранения.
-    private static void Save(AppSettings s)
+    private static bool Save(AppSettings s)
     {
         var values = s.Values;
-        if (values == null) { s.Save(); return; }
-        lock (values) s.Save();
+        if (values == null) return s.TrySave();
+        lock (values) return s.TrySave();
     }
 
     // ------------------------------------------------------------------ действия по кнопке
+
+    internal const string SwitchBlocked = "Схема питания не изменена. Переключение может повлиять на FPS. Закройте игру и выберите схему снова.";
+
+    internal static (bool Ok, string Message) SelectScheme(PanelHost h, string guid)
+    {
+        (bool Ok, string Message) result;
+        lock (Gate)
+        {
+            if (!h.Admin) return (false, "Для смены схемы нужны права администратора.");
+            // Список мог измениться между отрисовкой и нажатием. Выбираем только по GUID.
+            result = SelectScheme(h, guid, Schemes(h.Settings), SetActive, ClearOriginal);
+            if (result.Ok) Enabled = ModeOf(h.Settings) == ModeGame;
+        }
+        if (result.Ok) Changed?.Invoke();
+        return result;
+    }
+
+    internal static (bool Ok, string Message) SelectScheme(PanelHost h, string guid,
+        IReadOnlyList<PowerScheme> available, Func<string, bool> activate, Action clearOriginal)
+    {
+        var target = available.FirstOrDefault(x => IsGuid(guid) && x.Guid.Equals(guid, StringComparison.OrdinalIgnoreCase));
+        if (target == null) return (false, "Схема больше недоступна. Выберите другую из обновлённого списка.");
+        if (target.Active) return (true, $"Схема «{target.Name}» уже включена.");
+        if (h.BlockedByGame(SwitchBlocked) is string blocked) return (false, blocked);
+        if (!activate(target.Guid)) return (false, $"Windows не подтвердила включение схемы «{target.Name}». Проверьте раздел «Электропитание» в панели управления.");
+
+        var s = h.Settings;
+        string message = $"Включена схема «{target.Name}».";
+        // Ручной выбор заменяет прежнюю схему вне игры. Старая запись восстановления
+        // не должна затереть его при выходе из игры или повторном запуске приложения.
+        s.Set(KeyBefore, null);
+        s.Set(KeySet, null);
+        if (ModeOf(s) == ModeAlways && !target.IsMax)
+        {
+            s.Set(KeyMode, ModeOff);
+            s.SetBool(KeyAuto, false);
+            Tweaks.Remember(s, Tweaks.PowerTitle, false);
+            clearOriginal();
+            message += " Режим «Всегда» выключен.";
+        }
+        else if (ModeOf(s) == ModeGame && !target.IsMax)
+            message += " После игры GTATweaker вернёт эту схему.";
+        if (!Remember(s, message)) message += " Не удалось сохранить настройки GTATweaker.";
+        return (true, message);
+    }
 
     /// <summary>Перейти на «Сбалансированную» (кнопка в разделе; сама программа этого без спроса не делает).</summary>
     public static (bool Ok, string Message) SwitchToBalanced()

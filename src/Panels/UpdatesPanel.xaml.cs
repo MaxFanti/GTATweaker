@@ -63,7 +63,7 @@ public partial class UpdatesPanel : UserControl, ISystemPanel
         GV.Cols(NowGrid, w >= 760 ? 2 : 1, 10);
     }
 
-    private void Show(UpdateState st)
+    internal void Show(UpdateState st)
     {
         if (st == null)
         {

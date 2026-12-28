@@ -10,12 +10,38 @@ internal static class StartupChecks
         var report = new StringBuilder();
         void Check(string name, bool ok) => report.AppendLine((ok ? "OK    " : "FAIL  ") + name);
 
+        Check("Нет задачи при первом входе в раздел (FileNotFoundException и COM 0x80070002)",
+            Installer.FindStartupTask(() => throw new FileNotFoundException()) == null &&
+            Installer.FindStartupTask(() => throw new System.Runtime.InteropServices.COMException("нет задачи", unchecked((int)0x80070002))) == null);
+        bool denied = false;
+        try { Installer.FindStartupTask(() => throw new UnauthorizedAccessException()); }
+        catch (UnauthorizedAccessException) { denied = true; }
+        object existing = new();
+        Check("Ошибка доступа не означает, что задача отсутствует", denied && Installer.FindStartupTask(() => existing) == existing);
+        var copy = new Installer.AutostartInfo { Exists = true, CanCopy = true, UsesProtectedCopy = true, Command = Installer.StartupCopyPath };
+        Check("Защищённая копия видна из исходной папки", copy.On && Panels.SelfAutostart.Problem(copy).Contains(copy.Command));
+        copy.CommandMissing = true;
+        Check("При удалении защищённой копии запуск считается выключенным", !copy.On);
+
         string dir = Directory.CreateTempSubdirectory("GTATweaker & проверка ").FullName;
         string standard = Path.Combine(dir, "GTATweaker.exe");
         string versioned = Path.Combine(dir, "GTATweaker-1.0.0-rc2.exe");
         try
         {
-            File.WriteAllBytes(standard, []);
+            byte[] data = [1, 2, 3];
+            string hash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(data));
+            using var input = new MemoryStream(data);
+            bool Rejected(string digest, Action<FileInfo> protect)
+            {
+                try { Installer.CopyStartupFile(input, standard, digest, protect); }
+                catch (IOException) { return !Directory.EnumerateFiles(dir, "*.part").Any(); }
+                return false;
+            }
+            Check("Неверная сумма или сбой при защите файла не оставляет частичной копии",
+                Rejected("wrong", _ => { }) && Rejected(hash, _ => throw new IOException()) && !File.Exists(standard));
+            Installer.CopyStartupFile(input, standard, hash, _ => { });
+            Check("Копия проверяется и не заменяет существующий файл",
+                File.ReadAllBytes(standard).SequenceEqual(data) && Rejected(hash, _ => { }) && File.ReadAllBytes(standard).SequenceEqual(data));
             File.WriteAllBytes(versioned, []);
             var target = SetupTarget.Running(versioned);
             string task = Installer.AutostartXml(target, @"ПК\Игрок");

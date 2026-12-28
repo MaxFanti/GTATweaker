@@ -55,8 +55,15 @@ public partial class FansPanel : UserControl, ISystemPanel
 
     public void Attach(PanelHost h)
     {
-        host = h;
         FanControl.Init(h);             // обычно уже вызван при запуске; повторный вызов ничего не делает
+        BindControls(h);
+        if (IsVisible) tick.Start();
+        RefreshNow();
+    }
+
+    internal void BindControls(PanelHost h)
+    {
+        host = h;
         bool admin = h.Admin;
         foreach (var c in new Control[] { ModeDriver, ModeCurve, ModeFixed, PresetQuiet, PresetBalanced, PresetCool, StopCold, GamesOnly, FixedDown, FixedUp, BtnApply, BtnTest })
             c.IsEnabled = admin;
@@ -66,8 +73,6 @@ public partial class FansPanel : UserControl, ISystemPanel
         AdminNote.Visibility = admin ? Visibility.Collapsed : Visibility.Visible;
         LoadSaved();
         FillCase();
-        if (IsVisible) tick.Start();
-        RefreshNow();
     }
 
     public void Shown()

@@ -222,8 +222,8 @@ public static class Cleaner
                 Scan = GpuDriver.CacheBytes,
                 Clean = () =>
                 {
-                    var result = GpuDriver.ClearShaderCacheEx();
-                    if (!result.Done) throw new CleanupSkippedException(result.Message);
+                    var result = GpuDriver.ClearShaderCacheEx(out var notice);
+                    if (!result.Done) throw new CleanupSkippedException(result.Message, notice);
                     return result.Freed;
                 },
             },
@@ -235,6 +235,10 @@ public static class Cleaner
 
     /// <summary>Название пункта кэша шейдеров: по нему раздел «Сбои драйвера» открывает «Очистку» на этом пункте.</summary>
     public const string ShaderCacheTitle = "Кэш шейдеров видеокарты";
+
+    internal static GameNotice ShaderNotice(string source) =>
+        (GameNotice.CurrentGame ?? GameDetector.Find()?.Name) is string game
+            ? new(game, $"Кэш шейдеров {source} не очищен. Игра использует эти файлы. Закройте её и повторите очистку.") : null;
 
     public static long SystemDriveFree()
     {
@@ -345,8 +349,8 @@ public static class Cleaner
                 Title = "Кэш шейдеров Steam",
                 Hint = L.F("{0} — игры соберут его заново при запуске: первый запуск будет дольше. Во время игры не чистится.", string.Join(", ", shader.Select(r => r.Dir))),
                 Scan = () => ScanRules(shader),
-                Clean = () => GameHooks.InGame || GameDetector.Find() != null
-                    ? throw new CleanupSkippedException("Закройте игру перед очисткой кэша Steam.") : CleanRules(shader),
+                Clean = () => ShaderNotice("Steam") is { } notice
+                    ? throw new CleanupSkippedException(notice.Message, notice) : CleanRules(shader),
             });
             list.Add(new CleanItem
             {

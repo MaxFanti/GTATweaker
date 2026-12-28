@@ -325,12 +325,18 @@ public partial class InputPanel : UserControl, ISystemPanel
 
     // ---------- Частота опроса мыши ----------
 
+    private void MouseSettings_Click(object sender, RoutedEventArgs e)
+    {
+        try { GameLibrary.OpenAsUser("ms-settings:mousetouchpad"); }
+        catch { PointerNote.Text = "Откройте «Параметры» Windows и найдите раздел «Мышь»."; }
+    }
+
     private void Measure_Click(object sender, RoutedEventArgs e)
     {
         if (measureSource != null) return;
-        if (GameHooks.InGame)
+        if (host?.BlockedByGame("Замер частоты на три секунды перехватывает мышь. Закройте игру и повторите замер.") is { } message)
         {
-            RateNote.Text = L.T("Идёт игра. Замер сделайте после неё: он на три секунды забирает мышь на себя.");
+            RateNote.Text = message;
             return;
         }
         var source = PresentationSource.FromVisual(this) as HwndSource;

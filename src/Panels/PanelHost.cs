@@ -38,6 +38,26 @@ public sealed class PanelHost
     public Action EndBusy { get; init; } = () => { };
     /// <summary>Уведомление у часов: заголовок, текст, предупреждение ли это, действие по нажатию (может быть null).</summary>
     public Action<string, string, bool, Action> Notify { get; init; } = (_, _, _, _) => { };
+    // Ответ на нажатие виден в самом окне, даже если уведомления в трее выключены.
+    internal Action<GameNotice> ShowGameNotice { get; init; } = _ => { };
+    internal Func<string> DetectedGame { get; init; } = () => null;
+    internal string ActiveGame
+    {
+        get
+        {
+            if ((DetectedGame() ?? GameNotice.CurrentGame) is string game) return game;
+            var live = Live();
+            return live.Recording ? live.Game : null;
+        }
+    }
+
+    internal string BlockedByGame(string reason)
+    {
+        if (ActiveGame is not string game) return null;
+        var notice = new GameNotice(game, reason);
+        Ui(() => ShowGameNotice(notice));
+        return notice.Message;
+    }
     /// <summary>Последние показания (обновляются раз в 1,5 с). Можно вызывать из любого потока.</summary>
     public Func<LiveData> Live { get; init; } = () => new LiveData();
     /// <summary>Записи игр из предыдущих версий. Снимок: можно читать из фонового потока.</summary>
@@ -46,7 +66,7 @@ public sealed class PanelHost
 
     public IEnumerable<string> GameNames() => Sessions().Select(s => s.Game)
         .Concat(InstalledGames().Select(g => g.Title)).Prepend(Live().Game)
-        .Where(name => !string.IsNullOrWhiteSpace(name)).Distinct(StringComparer.OrdinalIgnoreCase);
+        .Where(name => !string.IsNullOrWhiteSpace(name) && !GameDetector.IsObs(name)).Distinct(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Идущая игра для диагностики и пульта (процесс, запись кадров, пинг до сервера); null — записи нет. Вызывать в потоке интерфейса.</summary>
     public Func<LiveGameFeed> GameFeed { get; init; } = () => null;

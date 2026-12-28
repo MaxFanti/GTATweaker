@@ -73,17 +73,39 @@
         </Style>
         <!-- Схема на компьютере: столбики «держит частоту», пометка, название и чем отличается. -->
         <DataTemplate x:Key="SchemeTile">
-            <Border x:Name="card" Style="{StaticResource PkCard}" Padding="14" Margin="0,0,10,10">
-                <StackPanel>
-                    <DockPanel Margin="0,0,0,8">
-                        <local:Chip DockPanel.Dock="Right" Text="{Binding Mark}" Kind="Accent" VerticalAlignment="Bottom" Visibility="{Binding MarkVisibility}"/>
-                        <p:SchemeGauge Level="{Binding Level}" On="{Binding Active}" HorizontalAlignment="Left"/>
-                    </DockPanel>
-                    <TextBlock Text="{Binding DisplayName}" Style="{StaticResource PkCardTitle}" FontSize="13.5"/>
-                    <TextBlock Text="{Binding Hint}" Style="{StaticResource Caption}" Margin="0,4,0,0"/>
-                </StackPanel>
-            </Border>
+            <Button x:Name="tile" Click="Scheme_Click" Style="{x:Null}" Cursor="Hand" FocusVisualStyle="{StaticResource FocusDash}"
+                    Margin="0,0,10,10" AutomationProperties.Name="{Binding DisplayName}" AutomationProperties.HelpText="{Binding Mark}">
+                <Button.Template>
+                    <ControlTemplate TargetType="Button">
+                        <ContentPresenter HorizontalAlignment="Stretch" VerticalAlignment="Stretch"/>
+                    </ControlTemplate>
+                </Button.Template>
+                <Border x:Name="card" Style="{StaticResource PkCard}" Padding="14">
+                    <StackPanel>
+                        <DockPanel Margin="0,0,0,8">
+                            <local:Chip DockPanel.Dock="Right" Text="{Binding Mark}" Kind="Accent" VerticalAlignment="Bottom" Visibility="{Binding MarkVisibility}"/>
+                            <p:SchemeGauge Level="{Binding Level}" On="{Binding Active}" HorizontalAlignment="Left"/>
+                        </DockPanel>
+                        <TextBlock Text="{Binding DisplayName}" Style="{StaticResource PkCardTitle}" FontSize="13.5"/>
+                        <TextBlock Text="{Binding Hint}" Style="{StaticResource Caption}" Margin="0,4,0,0"/>
+                    </StackPanel>
+                </Border>
+            </Button>
             <DataTemplate.Triggers>
+                <Trigger SourceName="tile" Property="IsMouseOver" Value="True">
+                    <Setter TargetName="card" Property="Background" Value="{DynamicResource Track}"/>
+                    <Setter TargetName="card" Property="BorderBrush" Value="{DynamicResource LineStrong}"/>
+                </Trigger>
+                <Trigger SourceName="tile" Property="IsKeyboardFocused" Value="True">
+                    <Setter TargetName="card" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+                </Trigger>
+                <Trigger SourceName="tile" Property="IsPressed" Value="True">
+                    <Setter TargetName="card" Property="Background" Value="{DynamicResource RedTint}"/>
+                </Trigger>
+                <Trigger SourceName="tile" Property="IsEnabled" Value="False">
+                    <Setter TargetName="tile" Property="Cursor" Value="Arrow"/>
+                    <Setter TargetName="card" Property="Opacity" Value=".65"/>
+                </Trigger>
                 <DataTrigger Binding="{Binding Active}" Value="True">
                     <Setter TargetName="card" Property="BorderBrush" Value="{DynamicResource Accent}"/>
                     <Setter TargetName="card" Property="BorderThickness" Value="2"/>
@@ -193,6 +215,7 @@
         <TextBlock x:Name="Result" Style="{StaticResource SystemHint}" Margin="0,12,0,0" Visibility="Collapsed" Foreground="{DynamicResource Ink1}"/>
 
         <local:SectionHead x:Name="SchemesHead" Title="Доступные схемы Windows"/>
+        <TextBlock x:Name="SchemeHint" Style="{StaticResource SystemHint}" Margin="0,0,0,10" Visibility="Collapsed"/>
         <ItemsControl x:Name="SchemeList" ItemTemplate="{StaticResource SchemeTile}" Focusable="False" Margin="0,0,-10,0">
             <ItemsControl.ItemsPanel>
                 <ItemsPanelTemplate><UniformGrid Columns="4"/></ItemsPanelTemplate>

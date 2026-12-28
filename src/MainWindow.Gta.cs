@@ -59,13 +59,32 @@ public partial class MainWindow
         GraphicsEditor.StateChanged += RememberFirstEdit;
     }
 
+    internal static string RunningGta(IEnumerable<ProcessSnapshot.Proc> processes)
+    {
+        foreach (var p in processes)
+        {
+            if (!GtaLag.IsGame(p.Name) && !p.Name.Equals("GTA5_BE", StringComparison.OrdinalIgnoreCase)) continue;
+            if (p.Name.StartsWith("FiveM", StringComparison.OrdinalIgnoreCase)) return "FiveM";
+            return p.Name.Equals("GTA5_Enhanced", StringComparison.OrdinalIgnoreCase) ? "GTA V Enhanced" : "GTA V";
+        }
+        return null;
+    }
+
     private void ChangeGta(bool undo, GtaProfile profile)
     {
         var target = GraphicsEditor.Target;
         string path = target.FileName;
         string destination = $"{target.Title}\n{path}";
+        bool GameOpen()
+        {
+            if (RunningGta(ProcessSnapshot.Get(maxAgeMs: 0)) is not string game) return false;
+            string action = undo ? "Восстановление отменено" : "Профиль не применён";
+            ShowGameNotice(new(game, $"{action}. Игра может перезаписать настройки при выходе. Закройте её и повторите попытку."));
+            return true;
+        }
         try
         {
+            if (GameOpen()) return;
             if (!undo && !File.Exists(path)) throw new IOException("Файл настроек больше недоступен. Проверьте папку игры или восстановите резервную копию.");
             bool Confirm(string message)
             {
@@ -80,10 +99,7 @@ public partial class MainWindow
                         (profile.Resolution != profile.SavedResolution && profile.ScreenWarning is string warning
                             ? "\n" + warning : "") + GraphicsEditor.MemoryWarning, "Применить");
                 if (dialog.ShowDialog() != true) return false;
-                if (ProcessSnapshot.Get(maxAgeMs: 0).Any(p =>
-                    GtaLag.IsGame(p.Name) || p.Name.Equals("GTA5_BE", StringComparison.OrdinalIgnoreCase)))
-                    throw new IOException("Перед изменением настроек закройте GTA V, Majestic RP и FiveM.");
-                return true;
+                return !GameOpen(); // Игра могла открыться, пока пользователь читал подтверждение.
             }
             bool applied = undo ? GtaProfile.Restore(path, profile, Confirm)
                                 : profile.Apply(path, false, Confirm);

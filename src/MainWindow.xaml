@@ -1858,6 +1858,24 @@
                                FontSize="13" AutomationProperties.LiveSetting="Polite"/>
                 </StackPanel>
             </Border>
+            <Border x:Name="GameNoticeBox" Grid.Row="3" Panel.ZIndex="10" HorizontalAlignment="Right" VerticalAlignment="Top"
+                    Width="408" Margin="16,12,22,12" Padding="16,12,9,13" Visibility="Collapsed" CornerRadius="10"
+                    Background="{DynamicResource Raised}" BorderBrush="{DynamicResource Warn}" BorderThickness="3,1,1,1">
+                <Border.Effect><DropShadowEffect BlurRadius="16" ShadowDepth="3" Opacity=".45"/></Border.Effect>
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" Style="{StaticResource HomeAction}" Background="Transparent" Width="28" Height="28"
+                            VerticalAlignment="Top" Padding="0" Margin="10,0,0,0" ToolTip="Закрыть" AutomationProperties.Name="Закрыть уведомление"
+                            Click="DismissGameNotice">
+                        <Path Data="M0,0 L9,9 M9,0 L0,9" Stroke="{DynamicResource Ink2}" StrokeThickness="1.5"/>
+                    </Button>
+                    <StackPanel>
+                        <TextBlock x:Name="GameNoticeHeading" Foreground="{DynamicResource Warn}" TextWrapping="Wrap"
+                                   FontWeight="Bold" FontSize="15" MaxHeight="60" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock x:Name="GameNoticeReason" Foreground="{DynamicResource Ink1}" TextWrapping="Wrap"
+                                   FontSize="13.5" LineHeight="19" Margin="0,5,0,0" AutomationProperties.LiveSetting="Assertive"/>
+                    </StackPanel>
+                </DockPanel>
+            </Border>
             <Popup x:Name="ActionsPopup" Placement="Top" PlacementTarget="{Binding ElementName=MainAction}" AllowsTransparency="True" StaysOpen="False" PopupAnimation="Fade">
                 <Border Background="{StaticResource Raised}" BorderBrush="{StaticResource LineStrong}" BorderThickness="1" CornerRadius="9" Padding="6" Margin="0,0,0,8" Width="232">
                     <StackPanel Button.Click="ActionMenu_Click" PreviewKeyDown="ActionKeys">

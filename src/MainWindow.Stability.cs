@@ -117,10 +117,10 @@ public partial class MainWindow
     private async void BtnStabDpc_Click(object sender, RoutedEventArgs e)
     {
         if (stabBusy || !admin) return;
-        if (GameHooks.InGame)
+        if (panelHost?.BlockedByGame("Проверка задержек драйверов создаёт нагрузку и может повлиять на FPS. Закройте игру и повторите проверку.") is { } blocked)
         {
             StabDpcResult.Visibility = Visibility.Visible;
-            StabDpcResult.Text = L.T("Идёт игра — проверку лучше сделать, когда игра закрыта.");
+            StabDpcResult.Text = blocked;
             StabDpcMark.Level = Severity.Info;
             return;
         }
@@ -192,10 +192,10 @@ public partial class MainWindow
     private void BtnStabMem_Click(object sender, RoutedEventArgs e)
     {
         if (stabBusy || !admin) return;
-        if (GameHooks.InGame)
+        if (panelHost?.BlockedByGame("Для проверки памяти нужна перезагрузка Windows. Сохраните прогресс, закройте игру и повторите попытку.") is { } blocked)
         {
             StabMemResult.Visibility = Visibility.Visible;
-            StabMemResult.Text = L.T("Идёт игра — проверку памяти назначайте, когда закончите играть.");
+            StabMemResult.Text = blocked;
             StabMemMark.Level = Severity.Info;
             return;
         }

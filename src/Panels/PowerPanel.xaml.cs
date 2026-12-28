@@ -16,10 +16,12 @@ public partial class PowerPanel : UserControl, ISystemPanel
     private PanelHost host;
     private PowerState state;
     private bool switching;
+    private int revision;
 
     /// <summary>Плитка схемы: название, чем отличается, пометка и «насколько держит частоту» (1–4).</summary>
     public sealed class SchemeVm
     {
+        public string Guid { get; init; }
         public string DisplayName { get; init; } = "";
         public string Hint { get; init; } = "";
         public string Mark { get; init; } = "";
@@ -44,7 +46,7 @@ public partial class PowerPanel : UserControl, ISystemPanel
         FlowCard.Visibility = Visibility.Collapsed;
         AdminNote.Visibility = h.Admin ? Visibility.Collapsed : Visibility.Visible;
         // Схему сменила сама программа (началась или закончилась игра) — показать это сразу.
-        PowerAuto.Changed += Refresh;
+        PowerAuto.Changed += () => host.Ui(() => { if (!switching) Refresh(); });
     }
 
     public void Shown() => Refresh();
@@ -54,13 +56,14 @@ public partial class PowerPanel : UserControl, ISystemPanel
 
     private void Refresh()
     {
-        if (host == null) return;
+        if (host == null || switching) return;
+        int request = ++revision;
         var settings = host.Settings;
         Task.Run(() =>
         {
             PowerState st = null;
             try { st = Load(settings); } catch { }
-            host.Ui(() => Show(st));
+            host.Ui(() => { if (request == revision && !switching) Show(st); });
         });
     }
 
@@ -77,7 +80,7 @@ public partial class PowerPanel : UserControl, ISystemPanel
 
     // ------------------------------------------------------------------ показ
 
-    private void Show(PowerState st)
+    internal void Show(PowerState st)
     {
         state = st;
         if (st == null || st.Active == null)
@@ -87,6 +90,7 @@ public partial class PowerPanel : UserControl, ISystemPanel
             OnGame.Text = "—";
             FlowCard.Visibility = Visibility.Collapsed;
             SchemeList.ItemsSource = null;
+            SchemeHint.Visibility = Visibility.Collapsed;
             SchemesEmpty.Visibility = Visibility.Visible;
             Offer.Visibility = Visibility.Collapsed;
             SetModesEnabled(false);
@@ -118,7 +122,7 @@ public partial class PowerPanel : UserControl, ISystemPanel
 
         OnGame.Text = always
             ? L.T("Если Windows сбросит режим, GTATweaker попробует вернуть максимальную производительность.")
-            : !st.Enabled ? L.T("Схему можно изменить в разделе «Электропитание» панели управления Windows.")
+            : !st.Enabled ? L.T("Схему можно выбрать ниже в списке Windows.")
             : st.Active.IsMax && !held ? L.T("Максимальная производительность уже включена.") : "";
         OnGame.Visibility = OnGame.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         ShowFlow(st, active, always, held);
@@ -133,15 +137,17 @@ public partial class PowerPanel : UserControl, ISystemPanel
             Offer.Text = L.F("Сейчас активна схема «{0}». Чтобы снизить нагрев и шум вне игры, выберите «{1}». При следующем запуске игры максимальная производительность включится автоматически.", active, st.BalancedName);
             BtnBalanced.Content = L.F("Включить схему «{0}»", st.BalancedName);
         }
-        BtnBalanced.IsEnabled = host.Admin;
-
         SchemeList.ItemsSource = st.Schemes.Select(s => new SchemeVm
         {
-            DisplayName = s.DisplayName, Hint = s.Hint, Mark = s.Mark, Active = s.Active,
+            Guid = s.Guid, DisplayName = s.DisplayName, Hint = s.Hint, Mark = s.Mark, Active = s.Active,
             Level = s.IsMax ? 4 : Same(s.Guid, HighPerfGuid) ? 3 : Same(s.Guid, SaverGuid) ? 1 : 2,
         }).ToList();
         SchemesEmpty.Visibility = st.Schemes.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         SchemesHead.Note = st.Schemes.Count > 0 ? Fmt.Plural(st.Schemes.Count, "схема", "схемы", "схем") : "";
+        SchemeHint.Visibility = host.Admin && st.Schemes.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        SchemeHint.Text = always ? "Если выбрать схему без максимальной производительности, режим «Всегда» выключится."
+            : st.Enabled ? "Выберите схему для работы вне игры. После выхода из игры она включится снова."
+            : "Нажмите на схему, чтобы включить её сразу.";
 
         // Ноутбук: от батареи полная скорость быстро сажает заряд.
         var bat = FakeBattery() ?? st.Battery;
@@ -194,46 +200,50 @@ public partial class PowerPanel : UserControl, ISystemPanel
         return new BatteryInfo { HasBattery = p[0] == "1", OnBattery = p[1] == "1", Percent = int.TryParse(p[2], out int v) ? v : -1 };
     }
 
-    private void SetModesEnabled(bool on) => ModeGame.IsEnabled = ModeAlways.IsEnabled = ModeOff.IsEnabled = on;
+    private void SetModesEnabled(bool on) =>
+        SchemeList.IsEnabled = BtnBalanced.IsEnabled = ModeGame.IsEnabled = ModeAlways.IsEnabled = ModeOff.IsEnabled = on;
 
     private void Mode_Click(object sender, RoutedEventArgs e)
     {
         if (host == null || !host.Admin || switching) return;
         string mode = sender == ModeAlways ? PowerAuto.ModeAlways : sender == ModeGame ? PowerAuto.ModeGame : PowerAuto.ModeOff;
         if (state != null && state.Mode == mode) return;
+        Switch(() => PowerAuto.SetMode(host, mode));
+    }
+
+    private void Scheme_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: SchemeVm scheme }) SelectScheme(scheme.Guid);
+    }
+
+    private void BtnBalanced_Click(object sender, RoutedEventArgs e) => SelectScheme(PowerAuto.BalancedGuid);
+
+    private void SelectScheme(string guid)
+    {
+        if (host?.Admin != true || switching) return;
+        if (host.BlockedByGame(PowerAuto.SwitchBlocked) is string blocked) { Say(blocked); return; }
+        Switch(() => ActivateScheme(guid));
+    }
+
+    protected virtual string ActivateScheme(string guid) => PowerAuto.SelectScheme(host, guid).Message;
+
+    private void Switch(Func<string> action)
+    {
         switching = true;
+        ++revision;
         SetModesEnabled(false);
+        Say("Применяем настройки питания…");
         host.BeginBusy();
         Task.Run(() =>
         {
             string message;
-            try { message = PowerAuto.SetMode(host, mode); }
-            catch (Exception ex) { message = L.F("Не удалось сменить режим: {0}", ex.Message); }
+            try { message = action(); }
+            catch (Exception ex) { message = L.F("Не удалось изменить питание. {0}", ex.Message); }
             host.Ui(() =>
             {
                 host.EndBusy();
                 switching = false;
                 Say(message);
-                Refresh();
-            });
-        });
-    }
-
-    private void BtnBalanced_Click(object sender, RoutedEventArgs e)
-    {
-        if (host == null || !host.Admin) return;
-        BtnBalanced.IsEnabled = false;
-        host.BeginBusy();
-        Task.Run(() =>
-        {
-            (bool Ok, string Message) r;
-            try { r = PowerAuto.SwitchToBalanced(); }
-            catch (Exception ex) { r = (false, L.F("Не удалось сменить схему: {0}", ex.Message)); }
-            host.Ui(() =>
-            {
-                host.EndBusy();
-                Say(r.Message);
-                BtnBalanced.IsEnabled = true;
                 Refresh();
             });
         });

@@ -247,12 +247,16 @@
                 </p:SetCard.Right>
             </p:SetCard>
             <p:SetCard Icon="pointer" Title="Скорость указателя (обычная — 10)"
-                       Text="Для справки: показывается как есть, программа её не меняет.">
+                       Text="Скорость можно изменить в параметрах мыши Windows.">
                 <p:SetCard.Right>
                     <TextBlock x:Name="SpeedValue" Style="{StaticResource PkNum}" FontSize="18" Text="—"/>
                 </p:SetCard.Right>
                 <p:SetCard.More>
-                    <p:SpeedCells x:Name="SpeedCells"/>
+                    <StackPanel>
+                        <p:SpeedCells x:Name="SpeedCells"/>
+                        <Button x:Name="MouseSettings" Style="{StaticResource Link}" Margin="0,8,0,0" HorizontalAlignment="Left"
+                                Content="Открыть параметры мыши" Click="MouseSettings_Click"/>
+                    </StackPanel>
                 </p:SetCard.More>
             </p:SetCard>
         </UniformGrid>

@@ -14,22 +14,43 @@ internal sealed class SelfAutostart
     private readonly System.Windows.Threading.Dispatcher ui = System.Windows.Threading.Dispatcher.CurrentDispatcher;
     private Installer.AutostartInfo state;
     private string error;
+    private readonly Func<Installer.AutostartInfo> read;
+    private readonly Func<bool, bool, string> set;
+    private readonly Func<bool> confirmCopy;
+
+    public SelfAutostart() : this(Installer.AutostartState, Installer.SetAutostart, ConfirmCopy) { }
+    internal SelfAutostart(Func<Installer.AutostartInfo> read, Func<bool, bool, string> set, Func<bool> confirmCopy) =>
+        (this.read, this.set, this.confirmCopy) = (read, set, confirmCopy);
+
     public event Action Changed;
     public bool Busy { get; private set; }
     public bool On => state?.On == true;
     public string Blocked => state == null ? "Проверяю автозапуск…" :
-        state.Error != "" ? state.Error : On ? null : state.Blocked;
+        state.Error != "" ? state.Error : On || state.CanCopy ? null : state.Blocked;
     public string Hint => error ?? Blocked ?? Problem(state);
 
     public void Refresh() => Update(null);
 
+    private static bool ConfirmCopy()
+    {
+        string text = $"Создать защищённую копию GTATweaker и включить её запуск при входе в Windows?\n\n{Installer.StartupCopyPath}\n\n" +
+            "GTATweaker проверит подпись выпуска через GitHub. Исходный EXE останется на месте. Для дальнейших запусков и обновлений используйте копию в Program Files.";
+        return MessageBox.Show(text, "Автозапуск GTATweaker", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes;
+    }
+
     public void Switch(Action<string> onError = null)
     {
         if (Busy || Blocked != null) return;
-        Update(!On, onError);
+        bool copy = !On && state.CanCopy;
+        if (copy && !confirmCopy())
+        {
+            Changed?.Invoke();
+            return;
+        }
+        Update(!On, onError, copy);
     }
 
-    private void Update(bool? want, Action<string> onError = null)
+    private void Update(bool? want, Action<string> onError = null, bool copy = false)
     {
         if (Busy) return;
         Busy = true;
@@ -41,8 +62,8 @@ internal sealed class SelfAutostart
             Installer.AutostartInfo result;
             try
             {
-                if (want.HasValue) message = Installer.SetAutostart(want.Value);
-                result = Installer.AutostartState();
+                if (want.HasValue) message = set(want.Value, copy);
+                result = read();
                 if (want.HasValue && message == null && (result.Error != "" || want.Value != result.On))
                     message = result.Error != "" ? result.Error : "Планировщик Windows не подтвердил изменение.";
             }
@@ -88,6 +109,10 @@ internal sealed class SelfAutostart
     /// </summary>
     internal static string Problem(Installer.AutostartInfo a)
     {
+        if (a.UsesProtectedCopy && a.On)
+            return $"При входе запустится защищённая копия «{a.Command}». Обновляйте программу из этой папки.";
+        if (!a.On && a.CanCopy)
+            return $"Для автозапуска с правами администратора включите переключатель и подтвердите создание копии в «{Installer.DefaultDir}».";
         if (a.On && a.Blocked != null)
             return "Для этой копии автозапуск уже включён. Рекомендуем отключить его. " + a.Blocked;
         if (a.Exists && !a.PointsHere && a.Command != "")

@@ -264,7 +264,7 @@ public sealed class SetCard : Border
     public static readonly DependencyProperty ToneProperty = DependencyProperty.Register(nameof(Tone), typeof(PkKind), typeof(SetCard),
         new PropertyMetadata(PkKind.Neutral, (d, _) => ((SetCard)d).Paint()));
     public static readonly DependencyProperty RightProperty = DependencyProperty.Register(nameof(Right), typeof(object), typeof(SetCard),
-        new PropertyMetadata(null, (d, e) => ((SetCard)d).right.Content = e.NewValue));
+        new PropertyMetadata(null, (d, e) => ((SetCard)d).SetRight(e.NewValue)));
     public static readonly DependencyProperty StateProperty = DependencyProperty.Register(nameof(State), typeof(object), typeof(SetCard),
         new PropertyMetadata(null, (d, e) => { var c = (SetCard)d; c.state.Content = e.NewValue; c.state.Visibility = e.NewValue == null ? Visibility.Collapsed : Visibility.Visible; }));
     public static readonly DependencyProperty MoreProperty = DependencyProperty.Register(nameof(More), typeof(object), typeof(SetCard),
@@ -289,6 +289,8 @@ public sealed class SetCard : Border
     public TextBlock Body => text;
 
     private readonly GameIcon icon = new() { Margin = new Thickness(0, 0, 12, 0) };
+    private readonly Grid caption = new();
+    private Button captionButton;
     private readonly TextBlock title = new();
     private readonly TextBlock text = new() { Margin = new Thickness(0, 3, 0, 0), FontSize = 12.5, LineHeight = 18 };
     private readonly Border badge = new() { Width = 18, Height = 18, CornerRadius = new CornerRadius(9), Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Top, Visibility = Visibility.Collapsed };
@@ -315,12 +317,39 @@ public sealed class SetCard : Border
         var head = new DockPanel();
         DockPanel.SetDock(badge, Dock.Left);
         head.Children.Add(badge); head.Children.Add(title);
+        var labels = new StackPanel();
+        labels.Children.Add(head); labels.Children.Add(state); labels.Children.Add(text);
+        caption.Children.Add(labels);
         var mid = new StackPanel();
-        mid.Children.Add(head); mid.Children.Add(state); mid.Children.Add(text); mid.Children.Add(more);
+        mid.Children.Add(caption); mid.Children.Add(more);
         Grid.SetColumn(mid, 1); Grid.SetColumn(right, 2);
         grid.Children.Add(icon); grid.Children.Add(mid); grid.Children.Add(right);
         Child = grid;
         ShowText();
+    }
+
+    // У простой настройки нажимается и подпись. Поля ввода, списки и кнопки в More
+    // остаются самостоятельными, а само нажатие на переключатель не дублируется.
+    private void SetRight(object value)
+    {
+        right.Content = value;
+        if (captionButton != null) caption.Children.Remove(captionButton);
+        captionButton = null;
+        if (value is not CheckBox toggle) return;
+        captionButton = new Button { Focusable = false, Padding = new Thickness(0) };
+        captionButton.SetResourceReference(StyleProperty, "HomeButton");
+        captionButton.SetBinding(IsEnabledProperty, new System.Windows.Data.Binding(nameof(IsEnabled)) { Source = toggle });
+        captionButton.SetBinding(System.Windows.Automation.AutomationProperties.NameProperty,
+            new System.Windows.Data.Binding(nameof(Title)) { Source = this });
+        captionButton.Click += (_, e) =>
+        {
+            e.Handled = true;
+            if (!toggle.IsEnabled || toggle.Visibility != Visibility.Visible) return;
+            toggle.Focus();
+            toggle.SetCurrentValue(ToggleButton.IsCheckedProperty, toggle.IsChecked != true);
+            toggle.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent, toggle));
+        };
+        caption.Children.Add(captionButton);
     }
 
     private void ShowText()

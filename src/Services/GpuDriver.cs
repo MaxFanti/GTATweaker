@@ -283,11 +283,12 @@ public static class GpuDriver
     /// Единственное место, где чистится кэш шейдеров: и кнопкой «Очистки», и по ссылке из этого раздела.
     /// Freed — сколько освобождено; при идущей игре ничего не удаляется.
     /// </summary>
-    public static (bool Done, string Message, long Freed) ClearShaderCacheEx()
+    public static (bool Done, string Message, long Freed) ClearShaderCacheEx() => ClearShaderCacheEx(out _);
+
+    internal static (bool Done, string Message, long Freed) ClearShaderCacheEx(out GameNotice notice)
     {
-        string game = GameHooks.InGame ? GameHooks.Game : GameDetector.Find()?.Name;
-        if (game != null)
-            return (false, L.F("Сейчас идёт игра{0}: она пользуется этим кэшем. Очистите его после выхода из игры.", game == "" ? "" : " (" + game + ")"), 0);
+        notice = Cleaner.ShaderNotice("видеокарты");
+        if (notice != null) return (false, notice.Message, 0);
         var (freed, left) = ClearFolders(CacheRoots().Select(r => r.Path));
         var settings = host?.Settings;
         if (settings != null)

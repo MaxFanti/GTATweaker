@@ -9,6 +9,31 @@ namespace GTAOptimazer.Services;
 /// <summary>Поиск запущенной игры по расположению её файла (библиотеки Steam, Riot, Epic, Astrum, Minecraft).</summary>
 public static class GameDetector
 {
+    // У Steam OBS лежит в той же библиотеке, что и игры. Проверяем точные имена,
+    // чтобы не исключить, например, Observation или Obscure.
+    private static readonly HashSet<string> ObsNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "OBS", "obs32", "obs64", "OBS Studio", "obs-studio", "obs_studio", "obsstudio",
+        "Streamlabs OBS", "Streamlabs Desktop", "obs-browser-page", "obs-ffmpeg-mux",
+        "obs-amf-test", "obs-nvenc-test", "obs-qsv-test", "obs-vst-check",
+    };
+
+    internal static bool IsObs(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return false;
+        name = name.Trim();
+        return ObsNames.Contains(name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? name[..^4] : name);
+    }
+
+    internal static bool IsObsPath(string path)
+    {
+        if (string.IsNullOrEmpty(path)) return false;
+        path = path.Replace('/', '\\').TrimEnd('\\');
+        return IsObs(Path.GetFileName(path)) || Has(path, @"\obs-studio\") || Has(path, @"\OBS Studio\")
+            || Has(path, @"\obs_studio\") || Has(path, @"\steamapps\common\OBS\")
+            || Has(path, @"\Streamlabs OBS\") || Has(path, @"\Streamlabs Desktop\");
+    }
+
     private static readonly string[] SkipFolders = { "Blender", "Godot Engine", "Steamworks Shared", "SteamVR", "wallpaper_engine" };
     private static readonly string[] SkipExeParts =
     {
@@ -27,7 +52,7 @@ public static class GameDetector
 
     /// <summary>Игры, добавленные вручную (из настроек). Вызывается при загрузке настроек и после каждого изменения списка.</summary>
     public static void SetCustom(IEnumerable<CustomGame> games) =>
-        Volatile.Write(ref custom, games?.Where(g => !string.IsNullOrWhiteSpace(g?.Exe)).Select(g => new CustomGame { Name = g.Name, Exe = g.Exe }).ToArray()
+        Volatile.Write(ref custom, games?.Where(g => !string.IsNullOrWhiteSpace(g?.Exe) && !IsObs(g.Name) && !IsObsPath(g.Exe)).Select(g => new CustomGame { Name = g.Name, Exe = g.Exe }).ToArray()
                                    ?? Array.Empty<CustomGame>());
 
     /// <summary>
@@ -37,7 +62,7 @@ public static class GameDetector
     /// </summary>
     public static CustomGame MatchCustom(string path)
     {
-        if (string.IsNullOrEmpty(path)) return null;
+        if (string.IsNullOrEmpty(path) || IsObsPath(path)) return null;
         string exe = Path.GetFileNameWithoutExtension(path).ToLowerInvariant();
         foreach (var g in Volatile.Read(ref custom))
         {
@@ -142,6 +167,7 @@ public static class GameDetector
             {
                 {
                     string name = p.Name;
+                    if (IsObs(name)) continue;
                     if (!string.IsNullOrEmpty(test) && name.Equals(test, StringComparison.OrdinalIgnoreCase))
                         return new DetectedGame { Name = "Тестовая игра", Pid = p.Id };
                     long mem = p.Memory;
@@ -153,10 +179,7 @@ public static class GameDetector
                     var key = (p.Id, name);
                     if (!known.TryGetValue(key, out string path)) path = PathOf(p.Id);
                     if (path != null) seen[key] = path;     // не открылся — попробуем в следующий раз
-                    string game = MatchCustom(path)?.Name;
-                    if (game == null && GtaLag.IsGame(name)) game = "Grand Theft Auto V";
-                    if (game == null && mem >= 300L * 1024 * 1024) game = GameName(path, name);
-                    game ??= GameFinder.Match(path, mem);     // GOG, Ubisoft, Xbox, EA, Battle.net…, игры на дисках и найденные по поведению
+                    string game = Identify(path, name, mem);
                     if (game != null && mem > bestMem) { best = new DetectedGame { Name = game, Pid = p.Id, Path = path }; bestMem = mem; }
                 }
             }
@@ -168,9 +191,17 @@ public static class GameDetector
         return best;
     }
 
+    internal static string Identify(string path, string name, long mem)
+    {
+        if (IsObs(name) || IsObsPath(path)) return null;
+        string game = MatchCustom(path)?.Name;
+        if (game == null && GtaLag.IsGame(name)) game = "Grand Theft Auto V";
+        if (game == null && mem >= 300L * 1024 * 1024) game = GameName(path, name);
+        return game ?? GameFinder.Match(path, mem);
+    }
+
     /// <summary>Файл похож на игру (лежит в библиотеке Steam, Epic, Riot и т.д.) — такие не предлагается закрывать.</summary>
-    public static bool LooksLikeGame(string path) => MatchCustom(path) != null || GameName(path, Path.GetFileNameWithoutExtension(path ?? "")) != null
-                                                     || GameFinder.Match(path, long.MaxValue) != null;
+    public static bool LooksLikeGame(string path) => Identify(path, Path.GetFileNameWithoutExtension(path ?? ""), long.MaxValue) != null;
 
     /// <summary>Запущена ли сейчас программа из этой папки (игра перезаписывает свои настройки при выходе).</summary>
     public static bool IsRunningFrom(string dir)

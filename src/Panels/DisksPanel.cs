@@ -64,7 +64,7 @@ public sealed class DisksPanel : UserControl, ISystemPanel
         Task.Run(Metrics.QueryDisks).ContinueWith(t => host.Ui(() => { phys = t.IsCompletedSuccessfully ? t.Result : new(); Fill(); }));
     }
 
-    private void Fill()
+    internal void Fill()
     {
         cards.Children.Clear();
         var vols = DiskCheck.Volumes();
@@ -221,7 +221,12 @@ public sealed class DisksPanel : UserControl, ISystemPanel
 
     private void Scan(string l)
     {
-        if (GameHooks.InGame) { said[l] = L.T("Идёт игра — проверку лучше сделать, когда игра закрыта."); Fill(); return; }
+        if (host.BlockedByGame($"Проверка диска {l} не началась. Она может замедлить загрузку игры. Закройте игру и повторите проверку.") is { } blocked)
+        {
+            said[l] = blocked;
+            Fill();
+            return;
+        }
         busy.Add(l); said.Remove(l); Fill();
         host.BeginBusy();
         Task.Run(() => DiskCheck.Scan(host.Settings, l)).ContinueWith(t => host.Ui(() =>

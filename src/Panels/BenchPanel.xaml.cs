@@ -249,11 +249,11 @@ public partial class BenchPanel : UserControl, ISystemPanel
     {
         if (host == null) return;
         bool running = busy || Bench.Running, game = GameHooks.InGame;
-        BtnRun.IsEnabled = !running && !game;
+        BtnRun.IsEnabled = !running;
         BtnCancel.IsEnabled = running && cancel != null;
         LabelBox.IsEnabled = !running;
         RunNote.Text = game
-            ? L.T("Идёт игра. Замер отнял бы у неё процессор и диск, поэтому кнопка включится, когда игра закроется.")
+            ? L.T("Закройте игру перед замером, чтобы получить точный результат.")
             : running ? L.T("Идёт замер. Не трогайте компьютер: движение мыши и открытые окна искажают числа.")
             : L.T("Перед замером закройте игры и на полминуты оставьте компьютер в покое: движение мыши и работающие программы искажают числа.");
     }
@@ -267,7 +267,12 @@ public partial class BenchPanel : UserControl, ISystemPanel
 
     private void BtnRun_Click(object sender, RoutedEventArgs e)
     {
-        if (host == null || busy || Bench.Running || GameHooks.InGame) { UpdateRunState(); return; }
+        if (host == null || busy || Bench.Running) { UpdateRunState(); return; }
+        if (host.BlockedByGame("Замер нагрузит процессор и диск. Закройте игру и запустите замер снова.") is { } blocked)
+        {
+            RunNote.Text = blocked;
+            return;
+        }
         string label = LabelBox.Text.Trim();
         busy = true;
         cancel = new CancellationTokenSource();

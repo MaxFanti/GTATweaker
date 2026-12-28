@@ -3,6 +3,7 @@ using System.IO.Compression;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Security.AccessControl;
+using System.Security.Cryptography;
 using System.Security.Principal;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -393,7 +394,7 @@ public static class Installer
     public static bool AutostartOn() { try { return AutostartState().On; } catch { return false; } }
 
     /// <summary>Включить или выключить запуск вместе с Windows (та же задача, что ставит установщик). null — получилось, иначе причина.</summary>
-    public static string SetAutostart(bool on)
+    public static string SetAutostart(bool on, bool copyToProgramFiles = false)
     {
         try
         {
@@ -402,12 +403,16 @@ public static class Installer
             if (before.Error != "") return before.Error;
             if (on)
             {
-                if (before.Blocked != null) return before.Blocked;
+                if (before.Blocked != null)
+                {
+                    if (!copyToProgramFiles || !before.CanCopy) return before.Blocked;
+                    t = ProtectedStartupCopy(t);
+                }
                 CreateAutostart(t);
             }
             else if (before.Exists)
             {
-                if (!before.PointsHere || !before.Ours)
+                if (!(before.PointsHere || before.UsesProtectedCopy) || !before.Ours)
                     return "Задача изменилась и больше не запускает эту копию. Проверьте её в планировщике Windows.";
                 DeleteTask(t);
             }
@@ -436,10 +441,19 @@ public static class Installer
         public string HereOpen;
         public string Blocked;
 
-        public bool On => Exists && Enabled && PointsHere && !CommandMissing;
+        public bool CanCopy, UsesProtectedCopy;
+        public bool On => Exists && Enabled && (PointsHere || UsesProtectedCopy) && !CommandMissing;
 
         /// <summary>Последний запуск не удался (код, который не значит «успех», «ещё не запускалась» или «работает»).</summary>
         public bool LastFailed => LastResult is int r && !ResultIsFine(r);
+    }
+
+    // В .NET один и тот же HRESULT от ITaskFolder.GetTask приходит и как
+    // FileNotFoundException, и как COMException. Только на этом шаге он значит «выключено».
+    internal static object FindStartupTask(Func<object> getTask)
+    {
+        try { return getTask(); }
+        catch (Exception ex) when (ex.HResult == unchecked((int)0x80070002)) { return null; }
     }
 
     /// <summary>Прочитать задачу «GTAOptimazer» у планировщика (только чтение). Звать не из потока интерфейса.</summary>
@@ -449,6 +463,8 @@ public static class Installer
         var here = Running();
         info.HereOpen = UserCanReplace(here.Exe);
         info.Blocked = AutostartBlock(here.Exe, info.HereOpen);
+        info.CanCopy = !Portable.Enabled && info.HereOpen != null && AutostartBlock(here.Exe, null) == null
+            && !SameFile(here.Exe, StartupCopyPath);
         string name = TaskName(here);
         string xml = null;
         bool comRead = false;
@@ -462,8 +478,7 @@ public static class Installer
                 dynamic s = svc;
                 s.Connect();
                 folder = s.GetFolder("\\");
-                try { task = ((dynamic)folder).GetTask(name); }
-                catch (COMException ex) when (ex.HResult == unchecked((int)0x80070002)) { comRead = true; }     // задачи нет
+                task = FindStartupTask(() => ((dynamic)folder).GetTask(name));
                 if (task != null)
                 {
                     dynamic t = task;
@@ -472,8 +487,8 @@ public static class Installer
                     try { DateTime last = t.LastRunTime; if (last.Year > 2000) info.LastRun = last; } catch { }
                     try { info.LastResult = (int)t.LastTaskResult; } catch { }
                     xml = t.Xml;
-                    comRead = true;
                 }
+                comRead = true;
             }
         }
         catch (Exception ex) { info.Error = ex.Message; }
@@ -501,6 +516,8 @@ public static class Installer
         info.PointsHere = PointsHere(info.Command);
         info.CommandMissing = info.Command != "" && !File.Exists(info.Command);
         info.Ours = IsAutostartTask(xml, here.Exe);
+        info.UsesProtectedCopy = info.CanCopy && info.Ours && SameFile(info.Command, StartupCopyPath)
+            && !info.CommandMissing && UserCanReplace(info.Command) == null;
         if (!info.Ours) info.Error = "Задача GTAOptimazer в планировщике Windows отличается от задачи GTATweaker. Проверьте её вручную.";
         info.User = TaskXml(xml)?.Descendants().FirstOrDefault(e => e.Name.LocalName == "Principal")?.Elements().FirstOrDefault(e => e.Name.LocalName == "UserId")?.Value?.Trim() ?? "";
         return info;
@@ -544,6 +561,72 @@ public static class Installer
         if (InTemp(exe) || open != null)
             return $@"Автозапуску с правами администратора нужна защищённая папка. Скопируйте EXE в «{DefaultDir}» и запустите его оттуда.";
         return null;
+    }
+
+    internal static string StartupCopyPath => Path.Combine(DefaultDir, ExeName);
+
+    // Вызывается только после явного согласия. Задача с повышенными правами никогда
+    // не указывает в «Загрузки». Проверяем подпись именно тех байтов, которые копируем.
+    private static SetupTarget ProtectedStartupCopy(SetupTarget source)
+    {
+        var target = SetupTarget.Real(DefaultDir);
+        using var input = File.Open(source.Exe, FileMode.Open, FileAccess.Read, FileShare.Read);
+        string hash = Convert.ToHexStringLower(SHA256.HashData(input));
+        string url = $"{AppUpdates.ReleasesUrl}/download/v{Version}/GTATweaker-{Version}.exe";
+        try
+        {
+            AppUpdates.VerifyUpdateSignatureAsync(new(Version, "", url, hash, input.Length), default).GetAwaiter().GetResult();
+        }
+        catch (Exception ex)
+        {
+            throw new InvalidOperationException("Подпись выпуска не подтверждена. Копия не создана. Проверьте подключение и убедитесь, что используете официальный EXE с GitHub.", ex);
+        }
+
+        if (CheckInstallDir(target.Dir) is { } problem) throw new InvalidOperationException(problem);
+        var dir = new DirectoryInfo(target.Dir);
+        if (!dir.Exists) dir.Create(InstallDirSecurity());
+        if (UserCanReplace(target.Exe) != null)
+            throw new InvalidOperationException($"Windows не подтвердила защиту папки «{target.Dir}». Проверьте права доступа.");
+        if (File.Exists(target.Exe))
+        {
+            using var existing = File.OpenRead(target.Exe);
+            if (Convert.ToHexStringLower(SHA256.HashData(existing)) != hash)
+                throw new InvalidOperationException($"В «{target.Dir}» уже есть другой GTATweaker.exe. Запустите его и настройте автозапуск там.");
+            return target;
+        }
+
+        CopyStartupFile(input, target.Exe, hash, file =>
+        {
+            var security = new FileSecurity();
+            security.SetOwner(Admins);
+            file.SetAccessControl(security);
+            if (UserCanReplace(file.FullName) != null)
+                throw new InvalidOperationException("Windows не подтвердила защиту новой копии GTATweaker.");
+        });
+        return target;
+    }
+
+    internal static void CopyStartupFile(Stream input, string target, string hash, Action<FileInfo> protect)
+    {
+        string part = Path.Combine(Path.GetDirectoryName(target), $".GTATweaker-{Guid.NewGuid():N}.part");
+        bool created = false;
+        try
+        {
+            using (var output = new FileStream(part, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                created = true;
+                input.Position = 0;
+                input.CopyTo(output);
+                output.Flush(true);
+            }
+            protect(new FileInfo(part));
+            using (var check = File.OpenRead(part))
+                if (Convert.ToHexStringLower(SHA256.HashData(check)) != hash)
+                    throw new IOException("Копия GTATweaker не прошла проверку.");
+            File.Move(part, target); // Не заменяем существующие файлы.
+            created = false;
+        }
+        finally { if (created) File.Delete(part); }
     }
 
     // Существующую задачу с таким именем можно заменить только при знакомой форме команды.

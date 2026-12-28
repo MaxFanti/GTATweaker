@@ -59,7 +59,7 @@ public partial class PagefilePanel : UserControl, ISystemPanel
         });
     }
 
-    private void Show(PagefileState st)
+    internal void Show(PagefileState st)
     {
         state = st;
         FactsGrid.Visibility = st.Loaded ? Visibility.Visible : Visibility.Collapsed;

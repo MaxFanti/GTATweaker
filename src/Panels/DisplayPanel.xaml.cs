@@ -36,8 +36,13 @@ public partial class DisplayPanel : UserControl, ISystemPanel
 
     public void Attach(PanelHost h)
     {
-        host = h;
         DisplayCheck.Init(h);           // обычно уже вызван при запуске; повторный вызов ничего не делает
+        BindControls(h);
+    }
+
+    internal void BindControls(PanelHost h)
+    {
+        host = h;
         loading = true;
         Watch.IsChecked = h.Settings.GetBool(DisplayCheck.WatchKey, true);
         Watch.IsEnabled = h.Admin;
@@ -217,6 +222,12 @@ public partial class DisplayPanel : UserControl, ISystemPanel
             };
             SyncWhere.Text = windows + L.T(" Программа эти настройки только читает.");
         }
+    }
+
+    private void GraphicsSettings_Click(object sender, RoutedEventArgs e)
+    {
+        try { GameLibrary.OpenAsUser("ms-settings:display-advancedgraphics"); }
+        catch { SyncWhere.Text = "Откройте «Параметры» → «Система» → «Дисплей» → «Графика»."; }
     }
 
     // ================================================================== смена частоты

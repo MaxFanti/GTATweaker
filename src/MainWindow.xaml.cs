@@ -13,6 +13,22 @@ public partial class MainWindow : Window
 {
     private readonly Metrics metrics = new();
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(1500) };
+    private readonly DispatcherTimer gameNoticeTimer = new() { Interval = TimeSpan.FromSeconds(8) };
+
+    private void ShowGameNotice(GameNotice notice)
+    {
+        gameNoticeTimer.Stop();
+        GameNoticeHeading.Text = notice.Heading;
+        GameNoticeReason.Text = notice.Reason;
+        GameNoticeBox.Visibility = Visibility.Visible;
+        gameNoticeTimer.Start();
+    }
+
+    private void DismissGameNotice(object sender, EventArgs e)
+    {
+        gameNoticeTimer.Stop();
+        GameNoticeBox.Visibility = Visibility.Collapsed;
+    }
     private readonly bool admin = Shell.IsAdmin();
 
     private readonly ObservableCollection<ProcVm> procs = new();
@@ -51,6 +67,7 @@ public partial class MainWindow : Window
     private MainWindow(bool layoutOnly)
     {
         InitializeComponent();
+        gameNoticeTimer.Tick += DismissGameNotice;
         InitUpdateMenu();
         pages = new FrameworkElement[] { PageOverview, PageSocial, PageTweaks, PageDiag, PageClean, PageNet, PageSystem };
         navigation = [OverviewTab, SocialTab, TweaksTab, DiagTab, CleanTab, NetTab, SystemTab];
@@ -114,6 +131,7 @@ public partial class MainWindow : Window
         Closed += (_, _) =>
         {
             closed = true;
+            gameNoticeTimer.Stop();
             StopUpdates();
             FlushForShutdown(resume: false);
             PhoneServer.Stop();
@@ -1115,7 +1133,9 @@ public partial class MainWindow : Window
             {
                 Motion.SetText(CleanSummary, $"Очищаем «{item.TitleText}»…");
                 item.Pending = true;
-                results.Add(await Task.Run(() => CleanupResult.Run(item)));
+                var result = await Task.Run(() => CleanupResult.Run(item));
+                results.Add(result);
+                if (result.Notice != null) ShowGameNotice(result.Notice);
                 item.Selected = false;
             }
             var after = Cleaner.DriveFree(cleanDrive);

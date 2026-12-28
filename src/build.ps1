@@ -79,7 +79,6 @@ if (!(Test-Path -LiteralPath $exe) -or (Get-FileHash -LiteralPath $candidate).Ha
 $base = [IO.Path]::GetFileNameWithoutExtension($fileName)
 $source = Join-Path $release "$base-source.zip"
 Copy-Item -LiteralPath $archive -Destination $source -Force
-Copy-Item -LiteralPath (Join-Path $previewDir 'overview.png') -Destination (Join-Path $release "$base.png") -Force
 $hashes = foreach ($file in $exe, $source) {
     $digest = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant()
     "$digest  $([IO.Path]::GetFileName($file))"

@@ -52,6 +52,8 @@ public partial class MainWindow
             BeginBusy = () => OnUi(BeginBusy),
             EndBusy = () => OnUi(EndBusy),
             Notify = (title, text, warning, click) => OnUi(() => { if (settings.AlertsEnabled) tray.Notify(title, text, warning, click); }),
+            DetectedGame = () => detectedGame?.Name,
+            ShowGameNotice = ShowGameNotice,
             Live = () => live,
             Sessions = () => sessions,
             InstalledGames = () => installedGames,

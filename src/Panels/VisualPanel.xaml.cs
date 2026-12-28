@@ -83,7 +83,7 @@ public partial class VisualPanel : UserControl, ISystemPanel
     }
 
     /// <summary>Показать прочитанное состояние; переключатели встают так, как сейчас в системе.</summary>
-    private void Show(bool[] state, bool backup)
+    internal void Show(bool[] state, bool backup)
     {
         if (state == null)
         {
@@ -153,9 +153,9 @@ public partial class VisualPanel : UserControl, ISystemPanel
     private void Apply_Click(object sender, RoutedEventArgs e)
     {
         if (busy || host?.Admin != true) return;
-        if (GameHooks.InGame)
+        if (host.BlockedByGame("Оформление не изменено. Windows перерисует все окна, и игра может зависнуть на мгновение. Закройте игру и повторите.") is { } blocked)
         {
-            Result.Text = L.T("Идёт игра. При смене оформления Windows перерисовывает все окна, и игра может дёрнуться. Сделайте это после игры.");
+            Result.Text = blocked;
             return;
         }
         var desired = rows.Select(r => r.Desired).ToArray();
@@ -173,9 +173,9 @@ public partial class VisualPanel : UserControl, ISystemPanel
     private void Restore_Click(object sender, RoutedEventArgs e)
     {
         if (busy || host?.Admin != true) return;
-        if (GameHooks.InGame)
+        if (host.BlockedByGame("Оформление не восстановлено. Windows перерисует все окна. Закройте игру и повторите восстановление.") is { } blocked)
         {
-            Result.Text = L.T("Идёт игра. Верните оформление после неё.");
+            Result.Text = blocked;
             return;
         }
         Run(L.T("Возвращаю…"), () => VisualFx.Restore().Message);

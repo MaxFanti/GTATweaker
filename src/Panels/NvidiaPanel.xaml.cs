@@ -76,7 +76,7 @@ public partial class NvidiaPanel : UserControl, ISystemPanel
         return st;
     }
 
-    private void Show(NvState state, string keep)
+    internal void Show(NvState state, string keep)
     {
         Intro.Text = state.Vendor is "" or "NVIDIA"
             ? L.T("Выберите общий профиль NVIDIA или конкретную игру. Изменения сохраняются в драйвере, файлы игр остаются без изменений.")

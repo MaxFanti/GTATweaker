@@ -162,12 +162,12 @@ public partial class NetDiagPanel : UserControl, ISystemPanel
 
     // ================================================================== общее
     /// <summary>Можно ли начать проверку: одна за раз и не во время игры (проверка нагружает сеть).</summary>
-    private bool CanStart(TextBlock status)
+    private bool CanStart(TextBlock status, string action)
     {
         if (busy) return false;
-        if (GameHooks.InGame || host?.Live().Recording == true)
+        if (host?.BlockedByGame($"{action} не запущена, чтобы не повышать пинг. Закройте игру и повторите проверку.") is { } message)
         {
-            status.Text = L.T("Во время игры проверки не запускаются: они нагружают сеть и мешают игре.");
+            status.Text = message;
             return false;
         }
         return true;
@@ -185,7 +185,7 @@ public partial class NetDiagPanel : UserControl, ISystemPanel
     // ================================================================== пинг под нагрузкой
     private async void BtnLoad_Click(object sender, RoutedEventArgs e)
     {
-        if (!CanStart(LoadStatus)) return;
+        if (!CanStart(LoadStatus, "Проверка пинга под нагрузкой")) return;
         SetBusy(true);
         LoadBody.Visibility = Visibility.Collapsed; LoadNotes.ItemsSource = null; LoadChip.Visibility = Visibility.Collapsed;
         NetDiag.LoadResult r = null;
@@ -269,7 +269,7 @@ public partial class NetDiagPanel : UserControl, ISystemPanel
 
     private async void BtnTrace_Click(object sender, RoutedEventArgs e)
     {
-        if (!CanStart(TraceStatus)) return;
+        if (!CanStart(TraceStatus, "Проверка маршрута")) return;
         bool game = sender == BtnTraceGame && gameServer != null;
         var target = IPAddress.Parse(game ? gameServer : "1.1.1.1");
         string title = game ? L.F("до сервера игры {0}", gameServer) : L.T("до 1.1.1.1 (Cloudflare)");
@@ -354,7 +354,7 @@ public partial class NetDiagPanel : UserControl, ISystemPanel
     // ================================================================== DNS
     private async void BtnDns_Click(object sender, RoutedEventArgs e)
     {
-        if (!CanStart(DnsStatus)) return;
+        if (!CanStart(DnsStatus, "Проверка DNS")) return;
         SetBusy(true);
         DnsRows.ItemsSource = null; DnsNotes.ItemsSource = null; DnsChip.Visibility = Visibility.Collapsed; DnsAxisRow.Visibility = Visibility.Collapsed;
         List<NetDiag.DnsServer> servers;

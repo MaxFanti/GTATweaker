@@ -1,8 +1,11 @@
 namespace GTAOptimazer.Services;
 
-internal sealed class CleanupSkippedException(string reason) : Exception(reason);
+internal sealed class CleanupSkippedException(string reason, GameNotice notice = null) : Exception(reason)
+{
+    public GameNotice Notice { get; } = notice;
+}
 
-internal sealed record CleanupResult(string Title, long Bytes, string Message, bool Complete)
+internal sealed record CleanupResult(string Title, long Bytes, string Message, bool Complete, GameNotice Notice = null)
 {
     internal static CleanupResult Run(CleanItem item)
     {
@@ -14,7 +17,7 @@ internal sealed record CleanupResult(string Title, long Bytes, string Message, b
             bool partial = bytes < item.Bytes;
             return new(item.TitleText, bytes, $"Удалено {Fmt.Size(bytes)}" + (partial ? ". Меньше, чем при поиске. Часть файлов могла быть занята." : ""), !partial);
         }
-        catch (CleanupSkippedException ex) { return new(item.TitleText, 0, "Пропущено. " + ex.Message, false); }
+        catch (CleanupSkippedException ex) { return new(item.TitleText, 0, "Пропущено. " + ex.Message, false, ex.Notice); }
         catch (Exception ex) { return new(item.TitleText, 0, "Не удалось очистить. " + ex.Message, false); }
     }
 

@@ -198,7 +198,7 @@ public static class GameFinder
     /// </summary>
     public static string Match(string path, long mem)
     {
-        if (string.IsNullOrEmpty(path)) return null;
+        if (string.IsNullOrEmpty(path) || GameDetector.IsObsPath(path)) return null;
         string file = Path.GetFileName(path);
         foreach (var e in Volatile.Read(ref index))
         {
@@ -801,7 +801,7 @@ public static class GameFinder
         "chrome", "msedge", "firefox", "opera", "opera_gx", "browser", "brave", "vivaldi", "iexplore", "arc", "thorium", "chromium", "waterfox", "librewolf",
         "tor", "msedgewebview2", "yandex", "vlc", "mpc-hc", "mpc-hc64", "mpc-be", "mpc-be64", "potplayer", "potplayermini", "potplayermini64", "kmplayer",
         "wmplayer", "video.ui", "microsoft.media.player", "mpv", "smplayer", "gom", "aimp", "foobar2000", "spotify", "discord", "discordptb", "discordcanary",
-        "obs64", "obs32", "obs", "streamlabs obs", "telegram", "teams", "ms-teams", "zoom", "skype", "whatsapp", "slack", "steam", "steamwebhelper",
+        "telegram", "teams", "ms-teams", "zoom", "skype", "whatsapp", "slack", "steam", "steamwebhelper",
         "epicgameslauncher", "galaxyclient", "upc", "ubisoftconnect", "eadesktop", "origin", "battle.net", "riotclientservices", "riotclientux", "astrumplay",
         "gamecenter", "vkplay", "wgc", "lgc", "itch", "rockstarservice", "playnite.desktopapp", "playnite.fullscreenapp", "xboxpcapp", "gamingservices",
         "devenv", "code", "cursor", "rider64", "idea64", "pycharm64", "clion64", "webstorm64", "studio64", "blender", "unity", "unity hub", "unrealeditor",
@@ -854,7 +854,9 @@ public static class GameFinder
     /// </summary>
     public static string NotGameFound(FoundGame g)
     {
-        if (g == null || g.Source == "behavior") return null;
+        if (g == null) return null;
+        if (GameDetector.IsObs(g.Title) || GameDetector.IsObsPath(g.Exe) || GameDetector.IsObsPath(g.Dir)) return "программа записи";
+        if (g.Source == "behavior") return null;
         string title = g.Title ?? "";
         // Запись магазина — по общему списку (лаунчеры, SDK, драйверы). Папка на диске — только по названиям известных программ:
         // общий список отбросил бы и игры («Driver: San Francisco», игры на Godot).
@@ -873,6 +875,7 @@ public static class GameFinder
     public static string NotGameReason(string path)
     {
         if (string.IsNullOrEmpty(path)) return "нет пути";
+        if (GameDetector.IsObsPath(path)) return "программа записи";
         string name = Path.GetFileNameWithoutExtension(path);
         if (NotGameProcesses.Contains(name)) return "в списке «не игр»";
         string lower = name.ToLowerInvariant();

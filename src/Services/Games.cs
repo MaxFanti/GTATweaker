@@ -55,8 +55,11 @@ public static class GameLibrary
         try { AddMinecraft(games); } catch { }
         try { AddCustom(games); } catch { }
         try { AddFound(games); } catch { }
-        return games.OrderByDescending(g => g.LastPlayed).ThenBy(g => g.Title).ToList();
+        return games.Where(g => !IsRecordingApp(g)).OrderByDescending(g => g.LastPlayed).ThenBy(g => g.Title).ToList();
     }
+
+    internal static bool IsRecordingApp(GameEntry entry) => GameDetector.IsObs(entry.Title)
+        || GameDetector.IsObsPath(entry.InstallDir) || GameDetector.IsObsPath(entry.Target);
 
     /// <summary>Папки, которые уже знают магазины: поиск на дисках их не обходит (игры там уже в списке).</summary>
     public static List<string> StoreFolders()

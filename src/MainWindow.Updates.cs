@@ -130,14 +130,19 @@ public partial class MainWindow
         if (checkingUpdates || available == null || closed) return;
         if (downloaded != null)
         {
+            if (panelHost?.BlockedByGame("Установка обновления перезапустит GTATweaker и прервёт замер. Закройте игру и повторите установку.") is { } blocked)
+            {
+                UpdateStatus(blocked, "Warn");
+                return;
+            }
             if (GraphicsEditor.Pending != 0)
             {
                 UpdateStatus("Перед перезапуском примените или сбросьте изменения графики.", "Warn");
                 return;
             }
-            if (busy > 0 || recorder.IsRecording || detectedGame != null || GameHooks.InGame)
+            if (busy > 0)
             {
-                UpdateStatus("Закройте игру и дождитесь завершения текущих операций.", "Warn");
+                UpdateStatus("Дождитесь завершения текущих операций.", "Warn");
                 return;
             }
             // С этого момента файл принадлежит App.OnExit и не удаляется при закрытии окна.
