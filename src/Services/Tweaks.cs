@@ -310,10 +310,15 @@ public static class Tweaks
     internal static string SetPart(string text, string name, string value)
     {
         var items = (text ?? "").Split(';').Where(i => i.Trim() != "").ToList();
-        int at = items.FindIndex(i => { int eq = i.IndexOf('='); return eq > 0 && i[..eq].Trim().Equals(name, StringComparison.OrdinalIgnoreCase); });
-        if (value == null) { if (at >= 0) items.RemoveAt(at); }
-        else if (at >= 0) items[at] = name + "=" + value;
-        else items.Add(name + "=" + value);
+        bool Matches(string item)
+        {
+            int eq = item.IndexOf('=');
+            return eq > 0 && item[..eq].Trim().Equals(name, StringComparison.OrdinalIgnoreCase);
+        }
+        int at = items.FindIndex(Matches);
+        // Старые утилиты могли дописать одно и то же поле несколько раз. Не оставляем второе значение.
+        if (at >= 0) items.RemoveAll(Matches);
+        if (value != null) items.Insert(at >= 0 ? at : items.Count, name + "=" + value);
         return items.Count == 0 ? "" : string.Join(";", items) + ";";
     }
 

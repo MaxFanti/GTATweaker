@@ -8,13 +8,15 @@ namespace GTAOptimazer.Panels;
 
 /// <summary>
 /// Раздел «Монитор»: на какой частоте работает каждый экран и сколько он умеет, разрешение, цвет и HDR,
-/// переменная частота (G-SYNC / FreeSync) и слежение за частотой. Меняется только частота — по кнопке,
-/// с правами администратора, с подтверждением за 15 секунд и кнопкой «Вернуть как было».
+/// выбор частоты с подтверждением за 15 секунд, настройки синхронизации драйвера и Windows.
 /// </summary>
 public partial class DisplayPanel : UserControl, ISystemPanel
 {
     private PanelHost host;
     private bool busy, loading;
+    private int revision;
+    private string driverApp;
+    private DateTime resultAt;
     private readonly DispatcherTimer countdown = new() { Interval = TimeSpan.FromSeconds(1) };
 
     public DisplayPanel()
@@ -22,17 +24,12 @@ public partial class DisplayPanel : UserControl, ISystemPanel
         InitializeComponent();
         countdown.Tick += (_, _) => ShowPending();
         // Смена частоты, подтверждение или откат — перечитать экраны.
-        DisplayCheck.Changed += () => host?.Ui(() => { if (IsVisible || !IsLoaded) Reload(); });
         IsVisibleChanged += (_, _) => { if (!IsVisible) countdown.Stop(); else ShowPending(); };
-        SizeChanged += (_, _) => Layout();
+        Loaded += (_, _) => DisplayCheck.Changed += DisplayChanged;
+        Unloaded += (_, _) => { DisplayCheck.Changed -= DisplayChanged; countdown.Stop(); };
     }
 
-    /// <summary>Широко — три карточки переменной частоты в ряд, узко — одна под другой.</summary>
-    private void Layout()
-    {
-        double w = Root.ActualWidth > 0 ? Root.ActualWidth : ActualWidth;
-        if (w > 0) GV.Cols(VrrGrid, w >= 820 ? 3 : 1, 10);
-    }
+    private void DisplayChanged() => host?.Ui(() => { if (!busy && IsVisible) Reload(); });
 
     public void Attach(PanelHost h)
     {
@@ -48,38 +45,66 @@ public partial class DisplayPanel : UserControl, ISystemPanel
         Watch.IsEnabled = h.Admin;
         loading = false;
         AdminNote.Visibility = h.Admin ? Visibility.Collapsed : Visibility.Visible;
+        UpdateButtons();
     }
 
     public void Shown() => Reload();
 
+    internal sealed record Snapshot(List<ScreenInfo> Screens, VrrInfo Sync, string Vendor, string DriverApp, HashSet<string> Backups);
+
+    internal virtual Snapshot ReadDisplay()
+    {
+        List<ScreenInfo> screens = new();
+        VrrInfo vrr = null;
+        string vendor = "", app = "";
+        try { screens = DisplayCheck.ReadScreens(); } catch (Exception ex) { Log.Error("Мониторы", ex); }
+        try { vrr = DisplayCheck.ReadVrr(); } catch (Exception ex) { Log.Error("Синхронизация", ex); }
+        try
+        {
+            vendor = GpuVendors.MainVendor ?? "";
+            if (vrr?.Nvidia == true) vendor = "NVIDIA";
+            if (vendor is "AMD" or "Intel") app = GpuVendors.FindControlApp(vendor);
+        }
+        catch (Exception ex) { Log.Error("Панель драйвера", ex); }
+        return new(screens, vrr, vendor, app, screens.Where(s => DisplayCheck.HasBackup(s.Key)).Select(s => s.Key).ToHashSet());
+    }
+
     private void Reload()
     {
-        if (host == null) return;
+        if (host == null || busy) return;
+        int request = ++revision;
+        RefreshScreens.IsEnabled = false;
+        UpdateButtons();
         Task.Run(() =>
         {
-            List<ScreenInfo> screens = new();
-            VrrInfo vrr = null;
-            string vendor = "";
-            try { screens = DisplayCheck.ReadScreens(); } catch { }
-            try { vrr = DisplayCheck.ReadVrr(); } catch { }
-            try { vendor = GpuVendors.MainVendor ?? ""; } catch { }
-            var backups = new Dictionary<string, bool>();
-            foreach (var s in screens) backups[s.Key] = DisplayCheck.HasBackup(s.Key);
-            host.Ui(() => Show(screens, vrr, vendor, backups));
+            Snapshot snapshot = null;
+            string error = null;
+            try { snapshot = ReadDisplay(); }
+            catch (Exception ex) { error = ex.Message; }
+            host.Ui(() =>
+            {
+                if (request != revision || busy) return;
+                RefreshScreens.IsEnabled = true;
+                if (snapshot != null) Show(snapshot);
+                else Say(Result, $"Не удалось обновить список экранов. {error}", false);
+                UpdateButtons();
+            });
         });
     }
 
     // ================================================================== экраны
-    private void Show(List<ScreenInfo> screens, VrrInfo vrr, string vendor, Dictionary<string, bool> backups)
+    private void Show(Snapshot snapshot)
     {
+        var (screens, vrr, vendor, app, backups) = snapshot;
+        driverApp = app;
         bool many = screens.Count > 1;
         bool incomplete = screens.Any(s => double.IsNaN(s.Hz) || s.MaxHz == 0);
-        var rows = screens.Select(s => Row(s, many, backups.TryGetValue(s.Key, out bool b) && b)).ToList();
+        var rows = screens.Select(s => Row(s, many, backups.Contains(s.Key))).ToList();
         Screens.ItemsSource = rows;
         NoScreens.Visibility = screens.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
 
         var low = screens.Select(s => (s, j: DisplayCheck.Judge(s.Hz, s.Rates))).Where(x => x.j.Low).ToList();
-        (Pill.Text, Pill.Kind) = DisplayCheck.Pending != null ? (L.T("ждёт подтверждения"), PkKind.Accent)
+        (Pill.Text, Pill.Kind) = Pending != null ? (L.T("ждёт подтверждения"), PkKind.Accent)
             : low.Count > 0 ? (L.T("ниже возможной"), PkKind.Warn)
             : !incomplete && rows.Any(r => r.Kind == PkKind.Good) ? (L.T("максимум"), PkKind.Good) : ("", PkKind.Neutral);
         Pill.Visibility = screens.Count > 0 && Pill.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -102,12 +127,10 @@ public partial class DisplayPanel : UserControl, ISystemPanel
 
         ShowVrr(vrr, vendor);
         ShowPending();
-        Layout();
         var (text, at) = DisplayCheck.LastAction;
-        if (text.Length > 0 && (DateTime.Now - at).TotalMinutes < 30)
+        if (text.Length > 0 && at > resultAt && (DateTime.Now - at).TotalMinutes < 30)
         {
-            Result.Text = text + $" ({at:HH:mm})";
-            Result.Visibility = Visibility.Visible;
+            Say(Result, text + $" ({at:HH:mm})", true);
         }
     }
 
@@ -115,10 +138,9 @@ public partial class DisplayPanel : UserControl, ISystemPanel
     {
         var (low, target) = DisplayCheck.Judge(s.Hz, s.Rates);
         string res = s.Width > 0 ? $"{s.Width}×{s.Height}" : "—";
+        int current = DisplayCheck.SelectedRate(s);
         var facts = new List<Fact>
         {
-            new(L.T("Доступные частоты"), s.Rates.Length > 0 ? L.F("{0}\u00A0Гц", string.Join(" · ", s.Rates)) : L.T("не прочитаны"),
-                ""),
             new(L.T("Родное разрешение"), !s.NativeKnown ? L.T("не прочитано") : s.AtNative ? L.F("{0}×{1} — включено", s.NativeWidth, s.NativeHeight) : $"{s.NativeWidth}×{s.NativeHeight}",
                 s.NativeKnown && !s.AtNative
                     ? (s.NativeMaxHz > 0 ? L.F("Сейчас {0}: картинка растянута и менее чёткая. При родном разрешении монитор умеет до {1}\u00A0Гц.", res, s.NativeMaxHz)
@@ -156,9 +178,15 @@ public partial class DisplayPanel : UserControl, ISystemPanel
         string aspect = MonitorPic.Aspect(s.Width, s.Height);
         return new ScreenRow
         {
-            Key = s.Key, Target = target,
+            Key = s.Key,
             Kind = level switch { Severity.Ok => PkKind.Good, Severity.Warn => PkKind.Warn, Severity.Bad => PkKind.Bad, _ => PkKind.Neutral },
-            Rates = s.Rates, Hz = s.Hz, Low = low,
+            RateHint = s.Rates.Length switch
+            {
+                0 => "Список режимов недоступен. Проверьте параметры экрана Windows.",
+                1 => "При этом разрешении доступен только один режим.",
+                _ => "Выберите частоту обновления. Текущий режим выделен."
+            },
+            Choices = s.Rates.Select(hz => new RateChoice(s.Key, s.Number, hz, hz == current)).ToArray(),
             Label = s.Primary && many ? L.F("ЭКРАН {0} · ОСНОВНОЙ", s.Number) : L.F("ЭКРАН {0}", s.Number),
             Title = s.Title,
             NowText = DisplayCheck.HzText(s.Hz),
@@ -170,105 +198,181 @@ public partial class DisplayPanel : UserControl, ISystemPanel
             Facts = facts,
             Verdict = verdict,
             Advice = advice,
-            EnableText = L.F("Включить {0}\u00A0Гц", target),
-            EnableVisible = low ? Visibility.Visible : Visibility.Collapsed,
             RestoreVisible = backup ? Visibility.Visible : Visibility.Collapsed,
-            ButtonsVisible = low || backup ? Visibility.Visible : Visibility.Collapsed,
-            CanChange = host.Admin && !busy && DisplayCheck.Pending == null,
         };
     }
 
     // ================================================================== переменная частота
+    internal sealed record SyncChoice(SyncOption Option, int? Mode, string Label, bool Active)
+    {
+        public string Description => (Option switch
+        {
+            SyncOption.Gsync => "G-SYNC", SyncOption.WindowsVrr => "Переменная частота Windows", _ => "Оптимизации для оконных игр"
+        }) + " · " + Label + (Active ? " · выбрано" : "");
+    }
+
+    public sealed record RateChoice(string Key, int Screen, int Hz, bool Active)
+    {
+        public string Label => $"{Hz}\u00a0Гц";
+        public string Description => $"Экран {Screen} · {Label}" + (Active ? " · текущий режим" : "");
+    }
+
     private void ShowVrr(VrrInfo v, string vendor)
     {
-        static (PkKind, string) Flag(bool? on, string yes, string no) =>
-            on switch { true => (PkKind.Good, yes), false => (PkKind.Neutral, no), _ => (PkKind.Neutral, L.T("не задано")) };
-
-        (VrrWord.Kind, VrrWord.Text) = v == null ? (PkKind.Neutral, "—") : Flag(v.WindowsVrr, L.T("включена"), L.T("выключена"));
-        (WinOptWord.Kind, WinOptWord.Text) = v == null ? (PkKind.Neutral, "—") : Flag(v.WindowedOptimizations, L.T("включены"), L.T("выключены"));
-
-        string windows = L.T("Переключатели Windows — в «Параметрах» → «Система» → «Дисплей» → «Графика», в параметрах графики по умолчанию.");
-        if (v != null && v.Nvidia)
+        static SyncChoice[] Choices(SyncOption option, bool? on) =>
+        [
+            new(option, 0, "Выкл.", on == false), new(option, 1, "Вкл.", on == true),
+            new(option, null, "По умолчанию", on == null)
+        ];
+        static (PkKind, string) Flag(bool? on, string yes, string no) => on switch
         {
-            SyncCard.Title = L.T("G-SYNC в драйвере NVIDIA");
-            (SyncWord.Kind, SyncWord.Text) = v.GsyncMode switch
+            true => (PkKind.Good, yes), false => (PkKind.Neutral, no), _ => (PkKind.Neutral, "решает Windows")
+        };
+        (VrrWord.Kind, VrrWord.Text) = Flag(v?.WindowsVrr, "включена", "выключена");
+        (WinOptWord.Kind, WinOptWord.Text) = Flag(v?.WindowedOptimizations, "включены", "выключены");
+        VrrModes.ItemsSource = Choices(SyncOption.WindowsVrr, v?.WindowsVrr);
+        WindowedModes.ItemsSource = Choices(SyncOption.Windowed, v?.WindowedOptimizations);
+
+        bool nvidia = v?.Nvidia == true || vendor == "NVIDIA";
+        GsyncModes.Visibility = nvidia ? Visibility.Visible : Visibility.Collapsed;
+        DriverSettings.Visibility = nvidia ? Visibility.Collapsed : Visibility.Visible;
+        if (nvidia)
+        {
+            int mode = v?.GsyncMode ?? -2;
+            GsyncModes.ItemsSource = new SyncChoice[]
             {
-                2 => (PkKind.Good, L.T("окно и полный экран")),
-                1 => (PkKind.Good, L.T("только полный экран")),
-                0 => (PkKind.Neutral, L.T("выключен")),
-                -1 => (PkKind.Neutral, L.T("не задан")),
-                _ => (PkKind.Neutral, L.T("не прочитан")),
+                new(SyncOption.Gsync, 0, "Выкл.", mode == 0),
+                new(SyncOption.Gsync, 1, "Полный экран", mode == 1),
+                new(SyncOption.Gsync, 2, "Экран и окно", mode == 2),
+                new(SyncOption.Gsync, null, "По умолчанию", mode == -1)
             };
-            SyncCard.Text = v.GsyncMode switch
+            SyncCard.Title = "G-SYNC в драйвере NVIDIA";
+            SyncWord.Kind = mode > 0 ? PkKind.Good : PkKind.Neutral;
+            SyncWord.Text = mode switch
             {
-                2 => L.T("Общая настройка драйвера: G-SYNC работает и в полноэкранных играх, и в оконных."),
-                1 => L.T("Общая настройка драйвера: G-SYNC работает только в полноэкранных играх. Для игр в окне без рамки выберите «полноэкранный и оконный режим»."),
-                0 => L.T("Общая настройка драйвера: G-SYNC выключен."),
-                -1 => L.T("В общем профиле драйвера настройка не записана — действует заводское значение драйвера."),
-                _ => L.T("Драйвер не отдал эту настройку."),
+                2 => "окно и полный экран", 1 => "только полный экран", 0 => "выключен",
+                -1 => "по умолчанию", _ => "режим не прочитан"
             };
-            SyncWhere.Text = L.T("Включён ли G-SYNC для самого монитора, видно в «Панели управления NVIDIA» → «Дисплей» → «Настройка G-SYNC».") + " " + windows + L.T(" Программа эти настройки только читает.");
+            SyncCard.Text = "Режим общего профиля для всех игр. Поддержку конкретного монитора проверьте в панели NVIDIA.";
         }
         else
         {
-            SyncCard.Title = vendor switch { "AMD" => L.T("FreeSync в драйвере AMD"), "Intel" => L.T("Adaptive Sync в драйвере Intel"), _ => L.T("Переменная частота в драйвере видеокарты") };
+            GsyncModes.ItemsSource = null;
+            SyncCard.Title = vendor switch
+            {
+                "AMD" => "FreeSync в драйвере AMD", "Intel" => "Adaptive Sync в драйвере Intel",
+                _ => "Переменная частота в драйвере видеокарты"
+            };
             SyncWord.Kind = PkKind.Neutral;
-            SyncWord.Text = L.T("не читается");
+            bool available = !string.IsNullOrEmpty(driverApp);
+            SyncWord.Text = available ? "в приложении драйвера" : "панель драйвера не найдена";
             SyncCard.Text = vendor switch
             {
-                "AMD" => L.T("Программа не может прочитать эту настройку. Проверьте в AMD Software: Adrenalin Edition → «Игры» → «Дисплей» → «AMD FreeSync»."),
-                "Intel" => L.T("Программа не может прочитать эту настройку. Проверьте в Intel Graphics Software → «Дисплей» → «Adaptive Sync»."),
-                _ => L.T("Программа не может прочитать эту настройку. Она есть в фирменной программе драйвера видеокарты, в разделе о дисплее."),
+                "AMD" => "В AMD Software откройте «Игры» → «Дисплей» → «AMD FreeSync».",
+                "Intel" => "В Intel Graphics Software откройте «Дисплей» → «Adaptive Sync».",
+                _ => "Синхронизацию монитора включают в приложении производителя видеокарты."
             };
-            SyncWhere.Text = windows + L.T(" Программа эти настройки только читает.");
+            DriverSettings.Content = available ? "Открыть панель драйвера" : "Параметры графики Windows";
         }
+        SyncWhere.Text = "Выбор сохраняется сразу. «По умолчанию» возвращает управление Windows или драйверу. Поддержка зависит от монитора, драйвера и игры.";
     }
 
-    private void GraphicsSettings_Click(object sender, RoutedEventArgs e)
+    private void OpenSettings(string target)
     {
-        try { GameLibrary.OpenAsUser("ms-settings:display-advancedgraphics"); }
-        catch { SyncWhere.Text = "Откройте «Параметры» → «Система» → «Дисплей» → «Графика»."; }
+        try { GameLibrary.OpenAsUser(target); }
+        catch (Exception ex) { Say(Result, $"Не удалось открыть настройки. {ex.Message}", false); }
     }
 
-    // ================================================================== смена частоты
-    private void Enable_Click(object sender, RoutedEventArgs e)
+    private void GraphicsSettings_Click(object sender, RoutedEventArgs e) => OpenSettings("ms-settings:display-advancedgraphics");
+    private void DriverSettings_Click(object sender, RoutedEventArgs e) =>
+        OpenSettings(string.IsNullOrEmpty(driverApp) ? "ms-settings:display-advancedgraphics" : driverApp);
+    private void DisplaySettings_Click(object sender, RoutedEventArgs e) => OpenSettings("ms-settings:display-advanced");
+    private void RefreshScreens_Click(object sender, RoutedEventArgs e) => Reload();
+
+    // Операции с оборудованием отделены от кнопок, чтобы в проверке окна не менять настройки компьютера.
+    internal virtual DisplayPending Pending => DisplayCheck.Pending;
+    internal virtual (bool Ok, string Message) SetRate(RateChoice rate) => DisplayCheck.Apply(rate.Key, rate.Hz);
+    internal virtual (bool Ok, string Message) RestoreRate(string key) => DisplayCheck.Restore(key);
+    internal virtual (bool Ok, string Message) SetSync(SyncChoice choice) => DisplaySync.Apply(choice.Option, choice.Mode);
+    internal virtual (bool Ok, string Message) FinishRate(bool keep)
     {
-        if (busy || host?.Admin != true || (sender as FrameworkElement)?.Tag is not ScreenRow row) return;
-        Run(L.F("Включаю {0}\u00A0Гц…", row.Target), () => DisplayCheck.Apply(row.Key, row.Target));
+        if (keep) DisplayCheck.Confirm(); else DisplayCheck.Reject();
+        return (true, DisplayCheck.LastAction.Text);
+    }
+
+    private void Option_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button button) return;
+        switch (button.DataContext)
+        {
+            case RateChoice rate:
+                Run(Result, $"Переключаем экран {rate.Screen} на {rate.Label}…", () => SetRate(rate));
+                break;
+            case SyncChoice sync:
+                Run(SyncResult, "Сохраняем параметры синхронизации…", () => SetSync(sync));
+                break;
+        }
     }
 
     private void Restore_Click(object sender, RoutedEventArgs e)
     {
-        if (busy || host?.Admin != true || (sender as FrameworkElement)?.Tag is not ScreenRow row) return;
-        Run(L.T("Возвращаю…"), () => DisplayCheck.Restore(row.Key));
+        if (sender is FrameworkElement { Tag: ScreenRow row })
+            Run(Result, "Возвращаем исходный режим…", () => RestoreRate(row.Key));
     }
 
-    private void Run(string progress, Func<(bool Ok, string Message)> action)
+    private void UpdateButtons()
     {
+        bool ready = host?.Admin == true && !busy;
+        bool pending = Pending != null;
+        Screens.IsEnabled = GsyncModes.IsEnabled = VrrModes.IsEnabled = WindowedModes.IsEnabled =
+            ready && !pending && RefreshScreens.IsEnabled;
+        BtnKeep.IsEnabled = BtnReject.IsEnabled = ready && pending;
+    }
+
+    private void Say(TextBlock field, string text, bool ok)
+    {
+        if (field == Result) resultAt = DateTime.Now;
+        field.Text = text;
+        field.SetResourceReference(TextBlock.ForegroundProperty, ok ? "Ink1" : "Warn");
+        field.Visibility = Visibility.Visible;
+        if (IsVisible && Pending == null) Dispatcher.InvokeAsync(() => field.BringIntoView(), DispatcherPriority.Loaded);
+    }
+
+    private void Run(TextBlock field, string progress, Func<(bool Ok, string Message)> action, bool confirming = false)
+    {
+        if (busy || host?.Admin != true || confirming != (Pending != null)) return;
+        if (!confirming)
+        {
+            string reason = field == Result
+                ? "Частота не изменена. Переключение экрана может прервать игру. Закройте её и выберите режим снова."
+                : "Синхронизация не изменена. Закройте игру и повторите выбор, чтобы новые параметры действовали со следующего запуска.";
+            if (host.BlockedByGame(reason) is { } blocked) { Say(field, blocked, false); return; }
+        }
         busy = true;
-        Result.Text = progress;
-        Result.Visibility = Visibility.Visible;
+        ++revision;
+        UpdateButtons();
+        field.Text = progress;
+        field.Visibility = Visibility.Visible;
         host.BeginBusy();
-        Reload();
         Task.Run(() =>
         {
-            string message;
-            try { message = action().Message; }
-            catch (Exception ex) { message = L.F("Не удалось: {0}", ex.Message); }
+            (bool Ok, string Message) result;
+            try { result = action(); }
+            catch (Exception ex) { result = (false, $"Не удалось применить настройку. {ex.Message}"); }
             host.Ui(() =>
             {
-                host.EndBusy();
                 busy = false;
+                host.EndBusy();
+                Say(field, result.Message, result.Ok);
+                ShowPending();
                 Reload();
-                Result.Text = message;
-                Result.Visibility = Visibility.Visible;
             });
         });
     }
 
     private void ShowPending()
     {
-        var p = DisplayCheck.Pending;
+        var p = Pending;
         bool justApplied = p != null && PendingBox.Visibility != Visibility.Visible;
         PendingBox.Visibility = p == null ? Visibility.Collapsed : Visibility.Visible;
         if (justApplied && IsVisible) Dispatcher.InvokeAsync(() => PendingBox.BringIntoView(), DispatcherPriority.Loaded);
@@ -279,21 +383,15 @@ public partial class DisplayPanel : UserControl, ISystemPanel
         int left = Math.Max(0, (int)Math.Ceiling((p.Deadline - DateTime.Now).TotalSeconds));
         PendingBox.Title = L.F("«{0}» переключён на {1}\u00A0Гц", p.Title, p.ToHz);
         PendingBox.Text = L.F("Если картинка в порядке, нажмите «Оставить». Без ответа через {0}\u00A0с вернётся {1}\u00A0Гц.", left, p.FromHz);
-        BtnKeep.IsEnabled = BtnReject.IsEnabled = host?.Admin == true;
+        UpdateButtons();
         if (IsVisible && !countdown.IsEnabled) countdown.Start();
     }
 
-    private void Keep_Click(object sender, RoutedEventArgs e)
-    {
-        if (host?.Admin != true) return;
-        Task.Run(DisplayCheck.Confirm);
-    }
+    private void Keep_Click(object sender, RoutedEventArgs e) =>
+        Run(Result, "Сохраняем частоту…", () => FinishRate(true), confirming: true);
 
-    private void Reject_Click(object sender, RoutedEventArgs e)
-    {
-        if (host?.Admin != true) return;
-        Task.Run(DisplayCheck.Reject);
-    }
+    private void Reject_Click(object sender, RoutedEventArgs e) =>
+        Run(Result, "Возвращаем частоту…", () => FinishRate(false), confirming: true);
 
     // ================================================================== слежение
     // ------------------------------------------------------------------ битые пиксели
@@ -327,11 +425,9 @@ public partial class DisplayPanel : UserControl, ISystemPanel
     public sealed class ScreenRow
     {
         public string Key { get; init; }
-        public int Target { get; init; }
         public PkKind Kind { get; init; }
-        public int[] Rates { get; init; }
-        public double Hz { get; init; }
-        public bool Low { get; init; }
+        public RateChoice[] Choices { get; init; }
+        public string RateHint { get; init; }
         public string Label { get; init; }
         public string Title { get; init; }
         public string NowText { get; init; }
@@ -344,10 +440,6 @@ public partial class DisplayPanel : UserControl, ISystemPanel
         public string Verdict { get; init; }
         public string Advice { get; init; }
         public Visibility AdviceVisible => string.IsNullOrEmpty(Advice) ? Visibility.Collapsed : Visibility.Visible;
-        public string EnableText { get; init; }
-        public Visibility EnableVisible { get; init; }
         public Visibility RestoreVisible { get; init; }
-        public Visibility ButtonsVisible { get; init; }
-        public bool CanChange { get; init; }
     }
 }

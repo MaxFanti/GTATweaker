@@ -91,6 +91,7 @@ public static class NvidiaProfiles
     private const uint FrameLimit = 0x10835002;         // FRL_FPS_ID: 0 — выключен, иначе кадров в секунду
     private const uint PowerMode = 0x1057EB71;          // PREFERRED_PSTATE_ID
     private const uint VSync = 0x00A879CF;              // VSYNCMODE_ID
+    private const uint VrrMode = 0x1194F158;            // NvApiDriverSettings.h, VRR_MODE_ID (общий профиль G-SYNC)
     private const uint TextureQuality = 0x00CE2691;     // QUALITY_ENHANCEMENTS_ID
     private const uint ShaderCacheSize = 0x00AC8497;    // PS_SHADERDISKCACHE_MAX_SIZE_ID: мегабайты, 0xFFFFFFFF — без ограничения
     // --- режим низкой задержки (nvidiaProfileInspector, CustomSettingNames.xml)
@@ -134,6 +135,55 @@ public static class NvidiaProfiles
     public static void Init(PanelHost h) => host = h;      // профиль меняется только по кнопке и насовсем: убирать после сбоя нечего
 
     // ================================================================== чтение
+    internal static (bool Nvidia, int Mode) ReadGsync()
+    {
+        if (NvLib.Spare) return (true, -2);
+        lock (Gate)
+        {
+            if (!Nv.Ready(out _)) return (false, -2);
+            return (true, ReadGsyncMode());
+        }
+    }
+
+    private static int ReadGsyncMode()
+    {
+        using var drs = Drs.Open(out _);
+        if (drs == null || drs.Base(out var profile) != NvOk || profile == IntPtr.Zero) return -2;
+        var v = drs.Get(profile, VrrMode);
+        if (v.Status == NvSettingNotFound || (v.Ok && v.Predefined)) return -1;
+        return v.Ok && v.Value <= 2 ? (int)v.Value : -2;
+    }
+
+    // Меняется только VRR_MODE в общем профиле. У конкретного дисплея есть отдельная настройка в панели NVIDIA.
+    internal static (bool Ok, string Message) SetGsync(int? mode)
+    {
+        if (mode is not (null or 0 or 1 or 2)) return (false, "Неизвестный режим G-SYNC.");
+        lock (Gate)
+        {
+            if (!Nv.Ready(out string why)) return (false, why);
+            using (var drs = Drs.Open(out int status))
+            {
+                if (drs == null || (status = drs.Base(out var profile)) != NvOk || profile == IntPtr.Zero)
+                    return (false, $"Не удалось открыть общий профиль NVIDIA ({Nv.Error(status)}).");
+                var previous = drs.Get(profile, VrrMode);
+                if (!previous.Ok && previous.Status != NvSettingNotFound)
+                    return (false, $"Драйвер не прочитал настройку G-SYNC ({Nv.Error(previous.Status)}).");
+                if (mode.HasValue && previous.Ok && !previous.Predefined && previous.Value == mode.Value)
+                    return (true, "Этот режим G-SYNC уже выбран в общем профиле NVIDIA.");
+                if (mode == null && (previous.Status == NvSettingNotFound || previous.Predefined))
+                    return (true, "Уже действует режим G-SYNC по умолчанию.");
+                status = mode.HasValue ? drs.Set(profile, VrrMode, (uint)mode.Value) : drs.RestoreDefault(profile, VrrMode);
+                if (status == NvOk) status = drs.Save();
+                if (status != NvOk)
+                    return (false, $"NVIDIA отклонила изменение G-SYNC ({Nv.Error(status)}). Проверьте настройку в панели NVIDIA.");
+            }
+            // Проверяем в заново загруженном профиле, а не в кэше изменённого сеанса.
+            if (ReadGsyncMode() != (mode ?? -1))
+                return (false, "Драйвер не подтвердил режим G-SYNC. Проверьте настройки дисплея в панели NVIDIA.");
+            return (true, $"Общий профиль NVIDIA сохранён. G-SYNC {DisplayCheck.GsyncText(mode ?? -1)}.");
+        }
+    }
+
     /// <summary>Общие настройки и профили установленных игр с рекомендациями. Только чтение; вызывать в фоне.</summary>
     public static NvState Scan(IReadOnlyList<GameSession> sessions)
     {

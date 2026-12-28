@@ -28,6 +28,8 @@ public sealed class ScreenInfo
     public int Width, Height;
     /// <summary>Точная частота сейчас, Гц (например 164,96). NaN — не прочитана.</summary>
     public double Hz = double.NaN;
+    /// <summary>Целый номер режима GDI. Режимы 59 и 60 Гц могут давать один и тот же сигнал 59,94 Гц.</summary>
+    public int ModeHz;
     /// <summary>Частоты, которые драйвер разрешает при текущем разрешении, по возрастанию (целые, без чересстрочных).</summary>
     public int[] Rates = Array.Empty<int>();
     /// <summary>Наибольшая частота при родном разрешении (если оно другое).</summary>
@@ -63,8 +65,6 @@ public sealed class VrrInfo
     public bool Nvidia;
     /// <summary>Режим G-SYNC в общем профиле драйвера: 0 — выключен, 1 — только полноэкранный, 2 — полноэкранный и оконный; -1 — не задан (заводское значение); -2 — не прочитан.</summary>
     public int GsyncMode = -2;
-    /// <summary>Имя настройки, которое вернул драйвер (по нему проверяется, что номер настройки верный).</summary>
-    public string GsyncName = "";
 }
 
 /// <summary>Отложенное подтверждение новой частоты: если картинки нет, через несколько секунд вернётся прежняя.</summary>
@@ -80,7 +80,7 @@ public sealed class DisplayPending
 /// <summary>
 /// «Монитор»: на какой частоте работает каждый экран и сколько он умеет, разрешение, глубина цвета, HDR,
 /// переменная частота (оптимизации оконных игр, VRR Windows, режим G-SYNC в драйвере NVIDIA).
-/// Меняет только частоту — по кнопке, с правами администратора, с подтверждением и копией «как было».
+/// Частота меняется с подтверждением и копией «как было». Синхронизацией управляет DisplaySync.
 /// Следит при запуске программы, при смене режима экрана и в начале игры: если частота ниже максимальной —
 /// уведомление у часов, не чаще раза в сутки на экран.
 /// </summary>
@@ -154,7 +154,7 @@ public static class DisplayCheck
             var p = LoadPendingMark(PendingFile);
             if (p == null) { ClearPendingMark(); return; }
             var s = ReadScreens().FirstOrDefault(x => x.Key == p.Value.Key);
-            if (s != null && !Applied(s.Hz, p.Value.FromHz))
+            if (s != null && ModeMatches(s, p.Value.W, p.Value.H, p.Value.ToHz))
             {
                 int code = ResetToRegistry(s.Gdi);
                 Log.Info($"Монитор: частота {p.Value.ToHz} Гц не была подтверждена до закрытия программы — режим из реестра возвращён (код {code})");
@@ -225,6 +225,17 @@ public static class DisplayCheck
 
     /// <summary>Частота применилась: прочитанная отличается от заданной не больше чем на 1 Гц.</summary>
     internal static bool Applied(double read, int target) => !double.IsNaN(read) && Math.Abs(read - target) <= 1.0;
+
+    internal static int SelectedRate(ScreenInfo screen)
+    {
+        if (screen.Rates.Contains(screen.ModeHz)) return screen.ModeHz;
+        if (!double.IsFinite(screen.Hz)) return 0;
+        return screen.Rates.Where(r => Applied(screen.Hz, r)).OrderBy(r => Math.Abs(screen.Hz - r)).FirstOrDefault();
+    }
+
+    internal static bool ModeMatches(ScreenInfo screen, int width, int height, int rate) =>
+        screen != null && screen.Width == width && screen.Height == height &&
+        (screen.ModeHz > 1 ? screen.ModeHz == rate : SelectedRate(screen) == rate);
 
     /// <summary>Частоты одного разрешения из списка режимов драйвера: без чересстрочных и служебных «0» и «1», по возрастанию.</summary>
     internal static int[] RatesFor(IEnumerable<(int W, int H, int Hz, bool Interlaced)> modes, int w, int h) =>
@@ -340,7 +351,12 @@ public static class DisplayCheck
 
             // Частоты из списка режимов драйвера
             var all = Modes(s.Gdi);
-            if (s.Width == 0 && Current(s.Gdi, out var cur)) { s.Width = (int)cur.dmPelsWidth; s.Height = (int)cur.dmPelsHeight; }
+            if (Current(s.Gdi, out var cur))
+            {
+                if (s.Width == 0) { s.Width = (int)cur.dmPelsWidth; s.Height = (int)cur.dmPelsHeight; }
+                s.ModeHz = (int)cur.dmDisplayFrequency;
+                if (!double.IsFinite(s.Hz) && s.ModeHz > 1) s.Hz = s.ModeHz;
+            }
             s.Rates = RatesFor(all, s.Width, s.Height);
             if (s.NativeKnown && !s.AtNative)
             {
@@ -389,12 +405,11 @@ public static class DisplayCheck
         var v = new VrrInfo();
         try
         {
-            using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\DirectX\UserGpuPreferences");
-            v.Raw = key?.GetValue("DirectXUserGlobalSettings") as string ?? "";
+            v.Raw = DisplaySync.ReadWindows();
             (v.WindowedOptimizations, v.WindowsVrr) = ParseDirectX(v.Raw);
         }
         catch { }
-        try { (v.Nvidia, v.GsyncMode, v.GsyncName) = NvGsync.Read(); } catch { }
+        try { (v.Nvidia, v.GsyncMode) = NvidiaProfiles.ReadGsync(); } catch { }
         return v;
     }
 
@@ -424,10 +439,16 @@ public static class DisplayCheck
     {
         var h = host;
         if (h == null || !h.Admin) return (false, L.T("Менять частоту можно только с правами администратора."));
+        if (Pending != null) return (false, "Сначала подтвердите или отмените предыдущую смену частоты.");
         var s = ReadScreens().FirstOrDefault(x => x.Key == screenKey);
         if (s == null) return (false, L.T("Экран не найден: возможно, его отключили. Откройте раздел ещё раз."));
         if (!s.Rates.Contains(hz)) return (false, L.F("При разрешении {0}×{1} драйвер не предлагает {2}\u00A0Гц.", s.Width, s.Height, hz));
         if (!Current(s.Gdi, out var was)) return (false, L.T("Windows не отдала текущий режим экрана."));
+        if (was.dmPelsWidth != s.Width || was.dmPelsHeight != s.Height)
+            return (false, "Разрешение экрана изменилось. Выберите частоту заново.");
+        if (was.dmDisplayFrequency == hz) return (true, $"«{s.Title}» уже работает в режиме {hz} Гц.");
+        int code = SetMode(s.Gdi, s.Width, s.Height, hz, test: true);
+        if (code != 0) return (false, L.F("Драйвер не принял {0}\u00A0Гц ({1}). Частота не менялась.", hz, Explain(code)));
 
         var backup = LoadBackup(BackupFile);
         if (!backup.ContainsKey(s.Key))
@@ -436,8 +457,6 @@ public static class DisplayCheck
             SaveBackup(BackupFile, backup);
         }
 
-        int code = SetMode(s.Gdi, (int)was.dmPelsWidth, (int)was.dmPelsHeight, hz, test: true);
-        if (code != 0) return (false, L.F("Драйвер не принял {0}\u00A0Гц ({1}). Частота не менялась.", hz, Explain(code)));
         // Сначала отметка «ждём подтверждения», потом смена: при сбое между ними следующий запуск вернёт режим из реестра.
         try { SavePendingMark(PendingFile, s.Key, (int)was.dmPelsWidth, (int)was.dmPelsHeight, (int)was.dmDisplayFrequency, hz); }
         catch (Exception ex) { return (false, L.F("Не удалось записать отметку для отката, поэтому частота не менялась: {0}", ex.Message)); }
@@ -446,13 +465,16 @@ public static class DisplayCheck
         if (code != 0) { ClearPendingMark(); return (false, L.F("Не удалось включить {0}\u00A0Гц: {1}.", hz, Explain(code))); }
 
         Thread.Sleep(1500);
-        var now = ReadScreens().FirstOrDefault(x => x.Key == screenKey);
+        ScreenInfo now = null;
+        try { now = ReadScreens().FirstOrDefault(x => x.Key == screenKey); }
+        catch (Exception ex) { Log.Error("Монитор после переключения", ex); }
         double read = now?.Hz ?? double.NaN;
-        if (!Applied(read, hz))
+        if (!ModeMatches(now, s.Width, s.Height, hz))
         {
-            ResetToRegistry(s.Gdi);
-            ClearPendingMark();
-            Done(L.F("Windows приняла {0}\u00A0Гц, но экран работает на {1}\u00A0Гц. Вернул прежнюю частоту.", hz, HzText(read)));
+            int reset = ResetToRegistry(s.Gdi);
+            if (reset == 0) ClearPendingMark();
+            Done(reset == 0 ? $"Windows не подтвердила режим {hz} Гц. Восстановлены сохранённые настройки."
+                : $"Windows не подтвердила режим {hz} Гц. Не удалось вернуть настройки. {Explain(reset)}.");
             return (false, LastAction.Text);
         }
 
@@ -464,7 +486,7 @@ public static class DisplayCheck
                 Width = (int)was.dmPelsWidth, Height = (int)was.dmPelsHeight, Deadline = DateTime.Now.AddSeconds(ConfirmSeconds),
             };
             confirmTimer?.Dispose();
-            confirmTimer = new Timer(_ => ConfirmExpired(), null, ConfirmSeconds * 1000, Timeout.Infinite);
+            confirmTimer = new Timer(state => ConfirmExpired((DisplayPending)state), pending, ConfirmSeconds * 1000, Timeout.Infinite);
         }
         Changed?.Invoke();
         return (true, L.F("Экран работает на {0}\u00A0Гц. Если картинка в порядке, нажмите «Оставить».", HzText(read)));
@@ -478,7 +500,12 @@ public static class DisplayCheck
         if (p == null) return;
         if (p.Fake) { Done(L.F("«{0}»: оставлено {1}\u00A0Гц.", p.Title, p.ToHz)); return; }
         var s = ReadScreens().FirstOrDefault(x => x.Key == p.Key);
-        int code = s == null ? -1 : SetMode(s.Gdi, p.Width, p.Height, p.ToHz, test: false, persist: true);
+        if (!ModeMatches(s, p.Width, p.Height, p.ToHz))
+        {
+            Done("Режим экрана изменился или монитор отключён. Частота не сохранена.");
+            return;
+        }
+        int code = SetMode(s.Gdi, p.Width, p.Height, p.ToHz, test: false, persist: true);
         ClearPendingMark();
         Done(code == 0 ? L.F("«{0}»: оставлено {1}\u00A0Гц.", p.Title, p.ToHz)
                        : L.F("«{0}»: {1}\u00A0Гц работает сейчас, но Windows не записала его ({2}) — после перезагрузки вернётся {3}\u00A0Гц.", p.Title, p.ToHz, Explain(code), p.FromHz));
@@ -487,18 +514,34 @@ public static class DisplayCheck
     /// <summary>Отказ от новой частоты до истечения времени (кнопка «Вернуть»).</summary>
     public static void Reject() => RevertPending(L.T("Вернул прежнюю частоту по вашей кнопке."));
 
-    private static void ConfirmExpired() => RevertPending(L.T("Подтверждения не было — вернул прежнюю частоту."));
+    private static void ConfirmExpired(DisplayPending expected)
+    {
+        try { RevertPending("Время подтверждения истекло. Восстановлена прежняя частота.", expected); }
+        catch (Exception ex)
+        {
+            Log.Error("Откат частоты монитора", ex);
+            Done("Сбой при возврате частоты. Воспользуйтесь кнопкой «Вернуть как было».");
+        }
+    }
 
-    private static void RevertPending(string why)
+    private static void RevertPending(string why, DisplayPending expected = null)
     {
         DisplayPending p;
-        lock (Gate) { p = pending; pending = null; confirmTimer?.Dispose(); confirmTimer = null; }
+        lock (Gate)
+        {
+            // Сработавший в момент отмены таймер не должен затрагивать следующий выбор.
+            if (expected != null && pending != expected) return;
+            p = pending;
+            pending = null;
+            confirmTimer?.Dispose();
+            confirmTimer = null;
+        }
         if (p == null) return;
         if (p.Fake) { Done(L.T("Проверка: подставное ожидание снято, в системе ничего не менялось.")); return; }
         var s = ReadScreens().FirstOrDefault(x => x.Key == p.Key);
         // Новая частота в реестр не записывалась: возвращаем режим из реестра, то есть прежний.
         int code = s == null ? -1 : ResetToRegistry(s.Gdi);
-        if (code == 0 && s != null && !Applied(ReadScreens().FirstOrDefault(x => x.Key == p.Key)?.Hz ?? double.NaN, p.FromHz))
+        if (code == 0 && !ModeMatches(ReadScreens().FirstOrDefault(x => x.Key == p.Key), p.Width, p.Height, p.FromHz))
             code = SetMode(s.Gdi, p.Width, p.Height, p.FromHz, test: false, persist: false);
         if (code == 0) ClearPendingMark();
         Done(code == 0 ? L.F("«{0}»: {1}\u00A0Гц. {2}", p.Title, p.FromHz, why) : L.F("Не удалось вернуть {0}\u00A0Гц: {1}. Верните частоту кнопкой «Вернуть как было».", p.FromHz, Explain(code)));
@@ -509,12 +552,13 @@ public static class DisplayCheck
     {
         var h = host;
         if (h == null || !h.Admin) return (false, L.T("Менять частоту можно только с правами администратора."));
-        lock (Gate) { if (pending?.Key == screenKey) { pending = null; confirmTimer?.Dispose(); confirmTimer = null; } }
+        if (Pending != null) return (false, "Сначала подтвердите или отмените предыдущую смену частоты.");
         var backup = LoadBackup(BackupFile);
         if (!backup.TryGetValue(screenKey, out var was)) return (false, L.T("Копии «как было» нет: программа частоту этого экрана не меняла."));
         var s = ReadScreens().FirstOrDefault(x => x.Key == screenKey);
         if (s == null) return (false, L.T("Экран не найден: возможно, его отключили."));
-        int code = SetMode(s.Gdi, was.W, was.H, was.Hz, test: false, persist: true);
+        int code = SetMode(s.Gdi, was.W, was.H, was.Hz, test: true);
+        if (code == 0) code = SetMode(s.Gdi, was.W, was.H, was.Hz, test: false, persist: true);
         // Отметка «ждём подтверждения» снимается, только если она про этот экран: отметку другого экрана, который ещё
         // ждёт «Оставить», стирать нельзя — без неё после сбоя его неподтверждённая частота не вернулась бы.
         if (code == 0 && LoadPendingMark(PendingFile)?.Key == screenKey) ClearPendingMark();
@@ -667,7 +711,7 @@ public static class DisplayCheck
         }
         var vrr = ReadVrr();
         sb.AppendLine($"  DirectXUserGlobalSettings: «{vrr.Raw}» → оконные оптимизации {(vrr.WindowedOptimizations is bool w ? (w ? "вкл." : "выкл.") : "не заданы")}, VRR Windows {(vrr.WindowsVrr is bool r ? (r ? "вкл." : "выкл.") : "не задана")}");
-        sb.AppendLine($"  G-SYNC в драйвере: {(vrr.Nvidia ? GsyncText(vrr.GsyncMode) + (vrr.GsyncName.Length > 0 ? $" (настройка «{vrr.GsyncName}»)" : "") : "драйвера NVIDIA нет")}");
+        sb.AppendLine($"  G-SYNC в драйвере: {(vrr.Nvidia ? GsyncText(vrr.GsyncMode) : "драйвера NVIDIA нет")}");
         sb.AppendLine($"  Слежение: {(host?.Settings.GetBool(WatchKey, true) ?? true ? "включено" : "выключено")}; копия «как было»: {(File.Exists(BackupFile) ? BackupFile : "нет")}");
         return (fail == null ? "OK" : "FAIL: " + fail) + "\n" + sb;
     }
@@ -1021,73 +1065,4 @@ public static class DisplayCheck
     [DllImport("user32.dll", EntryPoint = "ChangeDisplaySettingsExW", CharSet = CharSet.Unicode)] private static extern int ChangeDisplaySettingsEx(string device, ref DevMode devMode, IntPtr hwnd, uint flags, IntPtr param);
     [DllImport("user32.dll", EntryPoint = "ChangeDisplaySettingsExW", CharSet = CharSet.Unicode)] private static extern int ChangeDisplaySettingsExReset(string device, IntPtr devMode, IntPtr hwnd, uint flags, IntPtr param);
 
-    // ================================================================== G-SYNC (только чтение настроек драйвера NVIDIA)
-    /// <summary>
-    /// Режим G-SYNC из общего профиля драйвера (DRS, настройка VRR_MODE 0x1194F158). Номер проверяется по имени, которое
-    /// возвращает сам драйвер: если оно не про G-SYNC, значение не показывается.
-    /// </summary>
-    private static class NvGsync
-    {
-        private const uint VrrMode = 0x1194F158;
-        private const int NvOk = 0, NvSettingNotFound = -160;
-        private const int StringBytes = 4096, SettingSize = 12320, SettingCurrent = 8220;
-
-        [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate IntPtr QueryInterface(uint id);
-        [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int Plain();
-        [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int OutHandle(out IntPtr handle);
-        [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int OnSession(IntPtr session);
-        [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int GetProfile(IntPtr session, out IntPtr profile);
-        [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int GetSetting(IntPtr session, IntPtr profile, uint id, IntPtr setting);
-
-        /// <summary>Библиотека драйвера открывается только на время чтения: на ноутбуке открытая библиотека не даёт карте уснуть.</summary>
-        public static (bool Nvidia, int Mode, string Name) Read()
-        {
-            if (NvLib.Spare) return (true, -2, "");
-            IntPtr lib = IntPtr.Zero;
-            bool initialized = false;
-            try { return ReadWith(ref lib, ref initialized); }
-            finally { NvLib.Unload(lib, initialized); }
-        }
-
-        private static (bool Nvidia, int Mode, string Name) ReadWith(ref IntPtr lib, ref bool initialized)
-        {
-            string dll = Path.Combine(Environment.SystemDirectory, "nvapi64.dll");
-            if (!Environment.Is64BitProcess || !File.Exists(dll)) return (false, -2, "");
-            if (!NativeLibrary.TryLoad(dll, out lib) || !NativeLibrary.TryGetExport(lib, "nvapi_QueryInterface", out IntPtr entry)) return (false, -2, "");
-            var query = Marshal.GetDelegateForFunctionPointer<QueryInterface>(entry);
-            T Fn<T>(uint id) where T : Delegate { IntPtr p = query(id); return p == IntPtr.Zero ? null : Marshal.GetDelegateForFunctionPointer<T>(p); }
-
-            var init = Fn<Plain>(0x0150E828);                   // NvAPI_Initialize
-            if (init == null || init() != NvOk) return (false, -2, "");
-            initialized = true;
-            var create = Fn<OutHandle>(0x0694D52E);             // NvAPI_DRS_CreateSession
-            var destroy = Fn<OnSession>(0xDAD9CFF8);            // NvAPI_DRS_DestroySession
-            var load = Fn<OnSession>(0x375DBD6B);               // NvAPI_DRS_LoadSettings
-            var baseProfile = Fn<GetProfile>(0xDA8466A0);       // NvAPI_DRS_GetBaseProfile
-            var get = Fn<GetSetting>(0x73BF8338);               // NvAPI_DRS_GetSetting
-            if (create == null || destroy == null || load == null || baseProfile == null || get == null) return (true, -2, "");
-
-            if (create(out IntPtr session) != NvOk) return (true, -2, "");
-            IntPtr s = Marshal.AllocHGlobal(SettingSize);
-            try
-            {
-                if (load(session) != NvOk || baseProfile(session, out IntPtr profile) != NvOk) return (true, -2, "");
-                Marshal.Copy(new byte[SettingSize], 0, s, SettingSize);
-                Marshal.WriteInt32(s, 0, SettingSize | (1 << 16));          // NVDRS_SETTING_VER1
-                int st = get(session, profile, VrrMode, s);
-                if (st == NvSettingNotFound) return (true, -1, "");
-                if (st != NvOk) return (true, -2, "");
-                string name = Marshal.PtrToStringUni(s + 4) ?? "";
-                uint value = (uint)Marshal.ReadInt32(s, SettingCurrent);
-                bool trusted = name.Contains("SYNC", StringComparison.OrdinalIgnoreCase) || name.Contains("VRR", StringComparison.OrdinalIgnoreCase)
-                               || name.Contains("variable refresh", StringComparison.OrdinalIgnoreCase);
-                return trusted && value <= 2 ? (true, (int)value, name) : (true, -2, name);
-            }
-            finally
-            {
-                Marshal.FreeHGlobal(s);
-                try { destroy(session); } catch { }
-            }
-        }
-    }
 }

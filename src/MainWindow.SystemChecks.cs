@@ -94,6 +94,7 @@ public partial class MainWindow
                 var section = (SystemSection)entry.DataContext;
                 var content = section.Create();
                 if (content is PowerPanel) content = new TestPowerPanel();
+                if (content is DisplayPanel) content = new TestDisplayPanel();
                 if (content is UpdatesPanel) content = new TestUpdatesPanel();
                 // Только корневой элемент получает Shown, поэтому оборачиваем панель.
                 section.View = new Border { Child = content };
@@ -161,10 +162,8 @@ public partial class MainWindow
                         Toggle(updates.NoRebootToggle);
                         check("Обновления · оба правила сохраняются", host.Settings.GetBool("updates.guard") && host.Settings.GetBool("updates.noreboot"));
                         break;
-                    case DisplayPanel display:
-                        Click(display.GraphicsSettings);
-                        check("Монитор · наблюдение за частотой и переход в параметры графики",
-                            display.Watch.IsEnabled && GameLibrary.DryRun.Contains("explorer ms-settings:display-advancedgraphics"));
+                    case TestDisplayPanel display:
+                        CheckDisplayControls(display, check, render, Layout, value => game = value, () => actions);
                         break;
                     case NvidiaPanel nv:
                         var row = new NvRow { Title = "Настройка", Writes = [(1u, 1u)] };

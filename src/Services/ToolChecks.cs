@@ -37,6 +37,7 @@ internal static class ToolChecks
             MainWindow.RunningGta([new(3, "FiveM_b3095_GTAProcess", 0)]) == "FiveM" &&
             MainWindow.RunningGta([new(4, "GTA5_Enhanced", 0)]) == "GTA V Enhanced");
         CheckPower(Check);
+        CheckDisplay(Check);
         var router = new PingTarget();
         var internet = new PingTarget();
         NetworkAssessment Assess() => NetworkAssessment.Evaluate(internet.Stats(), router.Stats());
@@ -154,6 +155,36 @@ internal static class ToolChecks
             critical?.Level == Severity.Bad && Score(critical) == 100 - HealthScore.BadPoints &&
             Finding(10 * GiB, 512 * GiB)?.Level == Severity.Warn && Finding(0, 64 * GiB, false)?.Level == Severity.Bad);
         check("Неизвестный объём не даёт ложной тревоги", Finding(0, 0) == null && Finding(-1, 512 * GiB) == null);
+    }
+
+    private static void CheckDisplay(Action<string, bool> check)
+    {
+        var s = new ScreenInfo { Width = 2560, Height = 1440, Hz = 59.94, ModeHz = 59, Rates = [59, 60, 100, 120, 144, 165] };
+        check("Монитор · режимы 59 и 60 Гц различаются при одинаковом сигнале", DisplayCheck.SelectedRate(s) == 59 &&
+            DisplayCheck.ModeMatches(s, 2560, 1440, 59) && !DisplayCheck.ModeMatches(s, 2560, 1440, 60) &&
+            !DisplayCheck.ModeMatches(s, 1920, 1080, 59));
+        s.ModeHz = 0;
+        check("Монитор · без номера режима выбирается ближайшая частота", DisplayCheck.SelectedRate(s) == 60);
+        s.Hz = 164.999;
+        check("Монитор · частота 164,999 Гц соответствует 165 Гц", DisplayCheck.SelectedRate(s) == 165);
+        s.Rates = [];
+        check("Монитор · пустой список и отключение экрана", DisplayCheck.SelectedRate(s) == 0 &&
+            !DisplayCheck.ModeMatches(null, 2560, 1440, 165));
+
+        string raw = "AutoHDREnable=1;VRROptimizeEnable=1;SwapEffectUpgradeEnable=1;vrroptimizeenable=0;FutureFlag=9;";
+        bool Write(SyncOption option, int? mode) => DisplaySync.ChangeWindows(option, mode, () => raw, next => raw = next).Ok;
+        check("Синхронизация · VRR исправляет дубли и сохраняет оптимизации, HDR и сторонние параметры",
+            Write(SyncOption.WindowsVrr, 1) && raw == "AutoHDREnable=1;VRROptimizeEnable=1;SwapEffectUpgradeEnable=1;FutureFlag=9;");
+        check("Синхронизация · оконный режим изменяется отдельно от VRR", Write(SyncOption.Windowed, 0) &&
+            DisplayCheck.ParseDirectX(raw) == (false, true));
+        check("Синхронизация · обе настройки можно сбросить независимо",
+            Write(SyncOption.WindowsVrr, null) && DisplayCheck.ParseDirectX(raw) == (false, null) &&
+            Write(SyncOption.Windowed, null) && raw == "AutoHDREnable=1;FutureFlag=9;");
+        check("Синхронизация · отклонённое изменение не считается успешным",
+            !DisplaySync.ChangeWindows(SyncOption.WindowsVrr, 1, () => raw, _ => { }).Ok);
+        check("Синхронизация · неподходящие значения не попадают в реестр или драйвер",
+            !Write(SyncOption.Gsync, 1) && !Write(SyncOption.WindowsVrr, 2) && !NvidiaProfiles.SetGsync(3).Ok &&
+            raw == "AutoHDREnable=1;FutureFlag=9;");
     }
 
     private static void CheckPower(Action<string, bool> check)
