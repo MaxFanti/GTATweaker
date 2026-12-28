@@ -1,0 +1,164 @@
+<UserControl x:Class="GTAOptimazer.Panels.DisplayPanel"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:GTAOptimazer"
+             xmlns:p="clr-namespace:GTAOptimazer.Panels">
+    <UserControl.Resources>
+        <DataTemplate x:Key="FactRow">
+            <Grid Margin="0,6">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="2*"/>
+                    <ColumnDefinition Width="3*"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="{Binding Name}" Style="{StaticResource SystemHint}" Margin="0,0,14,0"/>
+                <StackPanel Grid.Column="1">
+                    <TextBlock Text="{Binding Value}" Style="{StaticResource RowTitle}"/>
+                    <TextBlock Text="{Binding Note}" Style="{StaticResource SystemHint}" Margin="0,3,0,0" Visibility="{Binding NoteVisible}"/>
+                </StackPanel>
+            </Grid>
+        </DataTemplate>
+
+        <DataTemplate x:Key="ScreenBlock">
+            <Border Style="{StaticResource PkCard}" Padding="20,16" Margin="0,12,0,0">
+                <StackPanel>
+                    <DockPanel>
+                        <TextBlock DockPanel.Dock="Right" Text="{Binding Label}" Style="{StaticResource SystemHint}" VerticalAlignment="Center"/>
+                        <Path DockPanel.Dock="Left" Width="21" Height="18" Stretch="Uniform" Stroke="{DynamicResource Accent}" StrokeThickness="1.6"
+                              Data="M2,2 H22 V16 H2 Z M12,16 V21 M6,21 H18" Margin="0,0,10,0"/>
+                        <TextBlock Text="{Binding Title}" Style="{StaticResource RowTitle}" FontSize="17" Margin="0,0,12,0"/>
+                    </DockPanel>
+                    <Grid Margin="0,16,0,12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="5*"/>
+                            <ColumnDefinition Width="6*"/>
+                        </Grid.ColumnDefinitions>
+                        <Border Background="{DynamicResource Track}" CornerRadius="9" Padding="16,12">
+                            <StackPanel VerticalAlignment="Center">
+                                <Grid>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                    <StackPanel>
+                                        <TextBlock Style="{StaticResource SystemHint}" Text="Частота обновления"/>
+                                        <TextBlock Style="{StaticResource SystemValue}" Foreground="{Binding NowInk}" FontSize="26">
+                                            <Run Text="{Binding NowText, Mode=OneWay}"/><Run Text=" Гц" FontSize="16"/>
+                                        </TextBlock>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1">
+                                        <TextBlock Style="{StaticResource SystemHint}" Text="Максимум"/>
+                                        <TextBlock Style="{StaticResource SystemValue}" FontSize="26">
+                                            <Run Text="{Binding MaxText, Mode=OneWay}"/><Run Text=" Гц" FontSize="16"/>
+                                        </TextBlock>
+                                    </StackPanel>
+                                </Grid>
+                                <p:RateRuler Rates="{Binding Rates}" Hz="{Binding Hz}" Low="{Binding Low}" HzText="{Binding NowText}" Margin="0,12,0,4"/>
+                                <Grid>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                    <StackPanel>
+                                        <TextBlock Style="{StaticResource SystemHint}" Text="Разрешение"/>
+                                        <TextBlock Style="{StaticResource RowTitle}" FontSize="16" Text="{Binding ResText}"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1">
+                                        <TextBlock Style="{StaticResource SystemHint}" Text="Глубина цвета"/>
+                                        <TextBlock Style="{StaticResource RowTitle}" FontSize="16">
+                                            <Run Text="{Binding BitsText, Mode=OneWay}"/><Run Text="{Binding BitsUnit, Mode=OneWay}"/>
+                                        </TextBlock>
+                                    </StackPanel>
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+                        <ItemsControl Grid.Column="1" ItemsSource="{Binding Facts}" ItemTemplate="{StaticResource FactRow}" Focusable="False"
+                                      Margin="24,0,0,0" VerticalAlignment="Center"/>
+                    </Grid>
+                    <Rectangle Style="{StaticResource Hairline}"/>
+                    <DockPanel Margin="0,12,0,0">
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Visibility="{Binding ButtonsVisible}" VerticalAlignment="Center">
+                            <Button Style="{StaticResource Primary}" Content="{Binding EnableText}" Tag="{Binding}" Margin="12,0,0,0"
+                                    Visibility="{Binding EnableVisible}" IsEnabled="{Binding CanChange}" Click="Enable_Click"/>
+                            <Button Content="Вернуть как было" Tag="{Binding}" Margin="12,0,0,0"
+                                    Visibility="{Binding RestoreVisible}" IsEnabled="{Binding CanChange}" Click="Restore_Click"/>
+                        </StackPanel>
+                        <StackPanel VerticalAlignment="Center">
+                            <p:StateWord Kind="{Binding Kind}" Text="{Binding Verdict}"/>
+                            <TextBlock Style="{StaticResource SystemHint}" Text="{Binding Advice}" Visibility="{Binding AdviceVisible}" Margin="0,4,0,0"/>
+                        </StackPanel>
+                    </DockPanel>
+                </StackPanel>
+            </Border>
+        </DataTemplate>
+    </UserControl.Resources>
+
+    <StackPanel x:Name="Root" HorizontalAlignment="Stretch">
+        <Border Style="{StaticResource SystemSummary}">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="18,0,0,0">
+                    <TextBlock Text="Следить за частотой" Style="{StaticResource RowTitle}" VerticalAlignment="Center"/>
+                    <CheckBox x:Name="Watch" Style="{StaticResource Toggle}" Margin="12,0,0,0" IsEnabled="False"
+                              Click="Watch_Click" AutomationProperties.Name="Следить за частотой"
+                              ToolTip="Предупреждать, если доступна более высокая частота. Не чаще раза в сутки для каждого экрана."/>
+                </StackPanel>
+                <StackPanel>
+                    <WrapPanel>
+                        <TextBlock x:Name="State" Style="{StaticResource SystemValue}" Text="Проверяем экраны…" Margin="0,0,14,0" VerticalAlignment="Center"/>
+                        <local:StatusPill x:Name="Pill" VerticalAlignment="Center" Visibility="Collapsed"/>
+                    </WrapPanel>
+                    <TextBlock Style="{StaticResource SystemHint}" Margin="0,6,0,0"
+                               Text="После смены частоты нажмите «Оставить» в течение 15 секунд. Без подтверждения вернётся прежний режим."/>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+        <p:Callout x:Name="AdminNote" Margin="0,14,0,0" Visibility="Collapsed" HorizontalAlignment="Left" Text="Менять частоту можно только с правами администратора."/>
+
+        <!-- Ожидание подтверждения новой частоты -->
+        <p:Callout x:Name="PendingBox" Kind="Warn" Margin="0,14,0,0" Visibility="Collapsed">
+            <p:Callout.More>
+                <WrapPanel>
+                    <Button x:Name="BtnKeep" Style="{StaticResource Primary}" Content="Оставить" Margin="0,0,10,0" Click="Keep_Click"/>
+                    <Button x:Name="BtnReject" Content="Вернуть сейчас" Click="Reject_Click"/>
+                </WrapPanel>
+            </p:Callout.More>
+        </p:Callout>
+        <TextBlock x:Name="Result" Style="{StaticResource Caption}" Margin="0,12,0,0" Visibility="Collapsed" Foreground="{DynamicResource Ink1}"/>
+
+        <ItemsControl x:Name="Screens" ItemTemplate="{StaticResource ScreenBlock}" Focusable="False"/>
+        <TextBlock x:Name="NoScreens" Style="{StaticResource Body}" Margin="0,16,0,0" Visibility="Collapsed"
+                   Text="Windows не отдала список экранов. Так бывает в удалённом рабочем столе и сразу после переподключения монитора — откройте раздел ещё раз."/>
+
+        <!-- Переменная частота -->
+        <local:SectionHead Title="Синхронизация кадров" Note="G-SYNC · FreeSync · Adaptive Sync"/>
+        <UniformGrid x:Name="VrrGrid" Columns="3">
+            <p:SetCard x:Name="SyncCard" Icon="sync" Title="G-SYNC в драйвере NVIDIA">
+                <p:SetCard.State><p:StateWord x:Name="SyncWord" Text="—"/></p:SetCard.State>
+            </p:SetCard>
+            <p:SetCard Icon="monitor" Title="Переменная частота Windows"
+                       Text="Для некоторых игр на DirectX 11. Сначала включите синхронизацию в драйвере видеокарты.">
+                <p:SetCard.State><p:StateWord x:Name="VrrWord" Text="—"/></p:SetCard.State>
+            </p:SetCard>
+            <p:SetCard Icon="window" Title="Оптимизации для оконных игр"
+                       Text="Снижают задержку вывода и позволяют использовать переменную частоту в оконном режиме.">
+                <p:SetCard.State><p:StateWord x:Name="WinOptWord" Text="—"/></p:SetCard.State>
+            </p:SetCard>
+        </UniformGrid>
+        <TextBlock x:Name="SyncWhere" Style="{StaticResource Caption}" Margin="0,0,0,0"/>
+
+        <!-- Битые пиксели (1.6, просьба 29.11.2026): только рисует цвета на экране, в монитор и драйвер ничего не пишет -->
+        <local:SectionHead Title="Проверка пикселей"/>
+        <UniformGrid Columns="2">
+            <p:SetCard Icon="monitor" Title="Однотонная заливка" Margin="0,0,10,10"
+                       Text="Экран по очереди заливается чёрным, белым, красным, зелёным и синим. Точка, которая не меняет цвет, — битый или застрявший пиксель. Стрелки — следующий цвет, Esc — выход.">
+                <p:SetCard.More>
+                    <Button Style="{StaticResource Outline}" Content="Начать проверку" HorizontalAlignment="Left" Margin="0,10,0,0" Click="PixelTest_Click"/>
+                </p:SetCard.More>
+            </p:SetCard>
+            <p:SetCard Icon="fx" Title="Мигающий квадрат" Margin="0,0,0,10"
+                       Text="Перетащите квадрат на пиксель, который застрял на одном цвете. Это может помочь, если пиксель всё ещё работает.">
+                <p:SetCard.More>
+                    <StackPanel>
+                        <p:Callout Kind="Warn" Margin="0,10,0,0" Text="Мигание быстрое. Если у вас или близких бывают приступы от мигающего света — не запускайте и не смотрите на экран."/>
+                        <Button Style="{StaticResource Outline}" Content="Запустить квадрат" HorizontalAlignment="Left" Margin="0,10,0,0" Click="PixelFix_Click"/>
+                    </StackPanel>
+                </p:SetCard.More>
+            </p:SetCard>
+        </UniformGrid>
+        <TextBlock Style="{StaticResource Caption}" Margin="0,4,0,0"
+                   Text="Во время проверки подписи скроются через 3 секунды. Настройки монитора и драйвера сохранятся."/>
+    </StackPanel>
+</UserControl>

@@ -1,0 +1,190 @@
+<UserControl x:Class="GTAOptimazer.Panels.NvidiaPanel"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:GTAOptimazer">
+    <UserControl.Resources>
+        <!-- Карточки выбора профиля, включая общий профиль драйвера. -->
+        <Style x:Key="ProfileItem" TargetType="ListBoxItem">
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Margin" Value="4"/>
+            <Setter Property="Foreground" Value="{DynamicResource Ink1}"/>
+            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusDash}"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Grid>
+                            <Border x:Name="b" Background="{DynamicResource Track}" CornerRadius="7"/>
+                            <Path x:Name="active" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="12,0,0,0"
+                                  Data="M0,24 L5,0 H9 L4,24 Z" Fill="{DynamicResource Accent}" Visibility="Collapsed"/>
+                            <ContentPresenter Margin="27,11,14,11" VerticalAlignment="Center"/>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="{DynamicResource Line}"/></Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="b" Property="Background" Value="{DynamicResource RedTint}"/>
+                                <Setter TargetName="active" Property="Visibility" Value="Visible"/>
+                                <Setter Property="Foreground" Value="{DynamicResource Accent}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Строка списка: игра, состояние её профиля и число рекомендаций -->
+        <DataTemplate x:Key="TargetRow">
+            <Grid>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <StackPanel>
+                    <TextBlock Text="{Binding TitleText}" Style="{StaticResource RowTitle}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
+                               Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ListBoxItem}}"/>
+                    <TextBlock Text="{Binding Caption}" Style="{StaticResource Caption}" FontSize="12" Margin="0,1,0,0" TextWrapping="Wrap"/>
+                </StackPanel>
+                <local:Chip x:Name="count" Grid.Column="1" Text="{Binding Changes}" Kind="Accent" Margin="10,0,0,0" VerticalAlignment="Center"/>
+            </Grid>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding Changes}" Value="0">
+                    <Setter TargetName="count" Property="Visibility" Value="Collapsed"/>
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+
+        <!-- Флажок «изменить»: квадрат, отмеченный — акцентом с галочкой. -->
+        <Style x:Key="Tick" TargetType="CheckBox">
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusDash}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="CheckBox">
+                        <Border x:Name="box" Width="18" Height="18" Background="{DynamicResource Base}" BorderBrush="{DynamicResource LineStrong}" BorderThickness="1" CornerRadius="3">
+                            <Path x:Name="mark" Data="M3.5,8.5 L7,12 L13.5,5" Stroke="{DynamicResource OnRed}" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                  Visibility="Collapsed"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="box" Property="BorderBrush" Value="{DynamicResource Ink2}"/></Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="box" Property="Background" Value="{DynamicResource PrimaryFill}"/>
+                                <Setter TargetName="box" Property="BorderBrush" Value="{DynamicResource PrimaryFill}"/>
+                                <Setter TargetName="mark" Property="Visibility" Value="Visible"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False"><Setter TargetName="box" Property="Opacity" Value="0.5"/></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <DataTemplate x:Key="SettingRow">
+            <Border BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="0,14">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="2*"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="32"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Margin="0,0,22,0">
+                        <TextBlock Text="{Binding Title}" Style="{StaticResource RowTitle}"/>
+                        <TextBlock Text="{Binding Why}" Style="{StaticResource SystemHint}" Margin="0,4,0,0"/>
+                    </StackPanel>
+                    <TextBlock Grid.Column="1" Text="{Binding NowText}" Style="{StaticResource RowTitle}" Margin="0,0,18,0" VerticalAlignment="Center"/>
+                    <TextBlock Grid.Column="2" x:Name="to" Text="{Binding ToText}" Style="{StaticResource RowTitle}" Margin="0,0,10,0"
+                               VerticalAlignment="Center" Foreground="{DynamicResource Accent}"/>
+                    <TextBlock Grid.Column="2" x:Name="remark" Text="{Binding Remark}" Style="{StaticResource SystemHint}" VerticalAlignment="Center"
+                               Margin="0,0,10,0" Visibility="Collapsed"/>
+                    <CheckBox Grid.Column="3" x:Name="tick" Style="{StaticResource Tick}" IsChecked="{Binding Selected}"
+                              VerticalAlignment="Center" HorizontalAlignment="Center" AutomationProperties.Name="{Binding Title}"/>
+                </Grid>
+            </Border>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding CanChange}" Value="False">
+                    <Setter TargetName="tick" Property="Visibility" Value="Collapsed"/>
+                    <Setter TargetName="to" Property="Visibility" Value="Collapsed"/>
+                    <Setter TargetName="remark" Property="Visibility" Value="Visible"/>
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+
+        <DataTemplate x:Key="AdviceRow">
+            <Border Style="{StaticResource PkCard}" Margin="0,0,0,10">
+                <StackPanel>
+                    <TextBlock Text="{Binding TitleText}" Style="{StaticResource PkCardTitle}"/>
+                    <TextBlock Text="{Binding Text}" Style="{StaticResource Body}" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                    <!-- Приложение производителя установлено: открыть его, чтобы поменять значения там. -->
+                    <Button Content="{Binding LaunchText}" Tag="{Binding Launch}" HorizontalAlignment="Left" Margin="0,10,0,0"
+                            Visibility="{Binding HasLaunch, Converter={StaticResource BoolToVis}}" Click="BtnLaunch_Click"/>
+                </StackPanel>
+            </Border>
+        </DataTemplate>
+    </UserControl.Resources>
+
+    <StackPanel x:Name="Root">
+        <Border Style="{StaticResource SystemSummary}">
+            <DockPanel>
+                <local:StatusPill x:Name="Pill" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="16,0,0,0" Visibility="Collapsed"/>
+                <StackPanel>
+                    <TextBlock x:Name="State" Style="{StaticResource SystemValue}" Text="Проверяем профили видеокарты…"/>
+                    <TextBlock x:Name="Intro" Style="{StaticResource SystemHint}" Margin="0,6,0,0"/>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <!-- Видеокарты NVIDIA нет: одна фраза выше и советы общего вида -->
+        <StackPanel x:Name="Fallback" Visibility="Collapsed">
+            <local:SectionHead Title="Что можно сделать на этой видеокарте"/>
+            <ItemsControl x:Name="AdviceRows" ItemTemplate="{StaticResource AdviceRow}" Focusable="False"/>
+        </StackPanel>
+
+        <StackPanel x:Name="WorkBox" Visibility="Collapsed">
+            <local:SectionHead x:Name="ListHead" Title="Профили драйвера"/>
+            <ListBox x:Name="TargetList" Background="Transparent" BorderThickness="0" Padding="0" Margin="-4,-4,-4,0"
+                     ItemContainerStyle="{StaticResource ProfileItem}" ItemTemplate="{StaticResource TargetRow}"
+                     AutomationProperties.Name="Профили драйвера" Tag="1"
+                     ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Disabled"
+                     SelectionChanged="TargetList_SelectionChanged" PreviewMouseWheel="TargetList_PreviewMouseWheel">
+                <ListBox.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <UniformGrid Columns="{Binding Tag, RelativeSource={RelativeSource AncestorType=ListBox}}"/>
+                    </ItemsPanelTemplate>
+                </ListBox.ItemsPanel>
+            </ListBox>
+
+            <local:SectionHead x:Name="SetHead" Title="Параметры 3D"/>
+            <Border Style="{StaticResource PkCard}" Padding="20,16,20,2">
+                <StackPanel>
+                    <TextBlock x:Name="TargetTitle" Style="{StaticResource RowTitle}" FontSize="17"/>
+                    <TextBlock x:Name="TargetCaption" Style="{StaticResource SystemHint}" Margin="0,3,0,16"/>
+                    <Grid Margin="0,0,0,8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="2*"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="32"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Style="{StaticResource SystemHint}" Text="Параметр"/>
+                        <TextBlock Grid.Column="1" Style="{StaticResource SystemHint}" Text="Сейчас"/>
+                        <TextBlock Grid.Column="2" Style="{StaticResource SystemHint}" Text="Рекомендация"/>
+                    </Grid>
+                    <ItemsControl x:Name="Rows" ItemTemplate="{StaticResource SettingRow}" Focusable="False"/>
+                </StackPanel>
+            </Border>
+            <TextBlock x:Name="TargetNote" Style="{StaticResource Body}" Margin="0,12,0,0" TextWrapping="Wrap" Visibility="Collapsed"/>
+
+            <!-- действия: прилипают к низу видимой области -->
+            <Border x:Name="Bar" Background="{DynamicResource Base}" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Margin="0,18,0,0" Padding="0,14">
+                <DockPanel>
+                    <StackPanel x:Name="BarNotes" DockPanel.Dock="Right" VerticalAlignment="Center" MaxWidth="460" Margin="16,0,0,0">
+                        <TextBlock x:Name="AdminNote" Style="{StaticResource Caption}" TextAlignment="Right" TextWrapping="Wrap" Visibility="Collapsed"
+                                   Text="Менять можно только с правами администратора."/>
+                        <TextBlock x:Name="Result" Style="{StaticResource Caption}" TextAlignment="Right" TextWrapping="Wrap"/>
+                    </StackPanel>
+                    <WrapPanel VerticalAlignment="Center">
+                        <Button x:Name="BtnApply" Style="{StaticResource Primary}" Content="Применить отмеченные" Margin="0,0,10,0" IsEnabled="False" Click="BtnApply_Click"/>
+                        <Button x:Name="BtnRestore" Content="Вернуть как было" Margin="0,0,10,0" IsEnabled="False" Click="BtnRestore_Click"/>
+                    </WrapPanel>
+                </DockPanel>
+            </Border>
+        </StackPanel>
+    </StackPanel>
+</UserControl>

@@ -1,0 +1,6 @@
+<Project>
+  <!-- Промежуточные файлы сборки кладём рядом с проектом, чтобы синхронизация не мешала компиляции. -->
+  <PropertyGroup>
+    <ArtifactsPath>$(MSBuildThisFileDirectory)..\out</ArtifactsPath>
+  </PropertyGroup>
+</Project>

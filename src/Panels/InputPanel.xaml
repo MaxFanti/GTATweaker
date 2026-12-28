@@ -1,0 +1,262 @@
+<UserControl x:Class="GTAOptimazer.Panels.InputPanel"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:GTAOptimazer"
+             xmlns:p="clr-namespace:GTAOptimazer.Panels">
+    <UserControl.Resources>
+        <!-- Мышь, которую видит Windows: значок, модель и коды USB; «замер по ней» — рамкой акцента и меткой. -->
+        <DataTemplate x:Key="MouseCard">
+            <Border x:Name="card" Style="{StaticResource PkCard}" Padding="14,12" Margin="0,0,10,10">
+                <DockPanel>
+                    <p:GameIcon Kind="mouse" DockPanel.Dock="Left" Margin="0,0,12,0" VerticalAlignment="Center"/>
+                    <local:Chip DockPanel.Dock="Right" Text="{Binding Mark}" Kind="Accent" Margin="10,0,0,0" Visibility="{Binding MarkVisibility}"/>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="{Binding Title}" Style="{StaticResource PkCardTitle}" FontSize="13.5"/>
+                        <TextBlock Text="{Binding Caption}" Style="{StaticResource Caption}" Margin="0,2,0,0"/>
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding Measured}" Value="True">
+                    <Setter TargetName="card" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+                    <Setter TargetName="card" Property="BorderThickness" Value="2"/>
+                    <Setter TargetName="card" Property="Padding" Value="13,11"/>
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+        <!-- Выпадающий список игр -->
+        <Style x:Key="KeyItem" TargetType="ComboBoxItem">
+            <Setter Property="Foreground" Value="{DynamicResource Ink1}"/>
+            <Setter Property="FontFamily" Value="{StaticResource TextFont}"/>
+            <Setter Property="FontSize" Value="13.5"/>
+            <Setter Property="FontWeight" Value="Normal"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ComboBoxItem">
+                        <Border x:Name="b" Background="Transparent" Padding="10,5">
+                            <ContentPresenter/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsHighlighted" Value="True">
+                                <Setter TargetName="b" Property="Background" Value="{DynamicResource Track}"/>
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter Property="FontWeight" Value="SemiBold"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="KeyList" TargetType="ComboBox">
+            <Setter Property="Foreground" Value="{DynamicResource Ink1}"/>
+            <Setter Property="FontFamily" Value="{StaticResource TextFont}"/>
+            <Setter Property="FontSize" Value="13.5"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Height" Value="30"/>
+            <Setter Property="Width" Value="104"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="MaxDropDownHeight" Value="264"/>
+            <Setter Property="SnapsToDevicePixels" Value="True"/>
+            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusDash}"/>
+            <Setter Property="ItemContainerStyle" Value="{StaticResource KeyItem}"/>
+            <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled"/>
+            <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Auto"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ComboBox">
+                        <Grid>
+                            <ToggleButton Focusable="False" ClickMode="Press"
+                                          IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}">
+                                <ToggleButton.Template>
+                                    <ControlTemplate TargetType="ToggleButton">
+                                        <Grid Background="Transparent">
+                                            <Border x:Name="hover" Background="{DynamicResource Track}" Opacity="0"/>
+                                            <Rectangle x:Name="frame" Stroke="{DynamicResource Ink1}" StrokeThickness="1"/>
+                                            <Path x:Name="arrow" Data="M 0,0 L 4,4 L 8,0" Stroke="{DynamicResource Ink1}" StrokeThickness="1.25"
+                                                  HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,1,10,0"/>
+                                        </Grid>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="hover" Property="Opacity" Value="1"/>
+                                            </Trigger>
+                                            <Trigger Property="IsEnabled" Value="False">
+                                                <Setter TargetName="frame" Property="Stroke" Value="{DynamicResource Ink4}"/>
+                                                <Setter TargetName="frame" Property="StrokeDashArray" Value="2 2"/>
+                                                <Setter TargetName="arrow" Property="Stroke" Value="{DynamicResource Ink4}"/>
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </ToggleButton.Template>
+                            </ToggleButton>
+                            <ContentPresenter Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
+                                              ContentStringFormat="{TemplateBinding SelectionBoxItemStringFormat}"
+                                              ContentTemplateSelector="{TemplateBinding ItemTemplateSelector}"
+                                              IsHitTestVisible="False" VerticalAlignment="Center" Margin="10,0,26,1"/>
+                            <Popup x:Name="PART_Popup" IsOpen="{TemplateBinding IsDropDownOpen}" Placement="Bottom" VerticalOffset="-1"
+                                   AllowsTransparency="False" Focusable="False" PopupAnimation="None">
+                                <Border Background="{DynamicResource Raised}" BorderBrush="{DynamicResource Ink1}" BorderThickness="1"
+                                        MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}"
+                                        MaxHeight="{TemplateBinding MaxDropDownHeight}">
+                                    <ScrollViewer CanContentScroll="True">
+                                        <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Contained"/>
+                                    </ScrollViewer>
+                                </Border>
+                            </Popup>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Foreground" Value="{DynamicResource Ink4}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </UserControl.Resources>
+
+    <StackPanel x:Name="Root">
+        <Border Style="{StaticResource SystemSummary}">
+            <DockPanel>
+                <local:StatusPill x:Name="Pill" DockPanel.Dock="Right" Margin="16,0,0,0" Visibility="Collapsed"/>
+                <StackPanel>
+                    <TextBlock x:Name="State" Style="{StaticResource SystemValue}" Text="Проверяем сочетания клавиш…"/>
+                    <TextBlock Style="{StaticResource SystemHint}" Margin="0,5,0,0"
+                               Text="Выберите клавиши на схеме, чтобы заблокировать их на время игры. Для каждой игры можно сохранить свой набор."/>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+        <p:Callout x:Name="AdminNote" Margin="0,14,0,0" Visibility="Collapsed" HorizontalAlignment="Left"
+                   Text="Менять можно только с правами администратора. Замер мыши работает и без них."/>
+
+        <!-- Схема клавиатуры: опасные клавиши с номерами карточек ниже -->
+        <Border Style="{StaticResource SystemSummary}" Margin="0,12,0,0">
+            <StackPanel>
+                <TextBlock Text="Блокировка клавиш" FontWeight="SemiBold" FontSize="17" Margin="0,0,0,12"/>
+                <WrapPanel Margin="-12,0,0,8">
+                    <WrapPanel x:Name="KeyProfiles"/>
+                    <ComboBox x:Name="KeyGameBox" Style="{StaticResource KeyList}" Width="240" Margin="12,0,10,6" SelectionChanged="KeyGame_Changed"
+                              AutomationProperties.Name="Свой набор для игры"/>
+                    <Button x:Name="BtnKeyResetGame" Style="{StaticResource Link}" Content="Сбросить к общим" VerticalAlignment="Center" Margin="0,0,0,6"
+                            Visibility="Collapsed" Click="KeyResetGame_Click"/>
+                </WrapPanel>
+                <Border Background="{DynamicResource Base}" CornerRadius="9" Padding="16,12"><p:KeyboardMap x:Name="Keys" HorizontalAlignment="Center"/></Border>
+                <WrapPanel Margin="0,12,0,0">
+                    <StackPanel Orientation="Horizontal" Margin="0,0,16,0"><p:LegendSwatch Kind="warn"/><TextBlock Style="{StaticResource Caption}" Text="срабатывает" VerticalAlignment="Center"/></StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,16,0"><p:LegendSwatch Kind="good"/><TextBlock Style="{StaticResource Caption}" Text="отключено" VerticalAlignment="Center"/></StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,16,0"><p:LegendSwatch Kind="lock"/><TextBlock Style="{StaticResource Caption}" Text="в игре заблокирована" VerticalAlignment="Center"/></StackPanel>
+                </WrapPanel>
+                <DockPanel Margin="0,14,0,0">
+                    <Button x:Name="BtnKeysClear" DockPanel.Dock="Right" Content="Вернуть как было" IsEnabled="False" Margin="16,0,0,0"
+                            VerticalAlignment="Top" Click="KeysClear_Click"/>
+                    <StackPanel>
+                        <TextBlock x:Name="KeyList" Style="{StaticResource Caption}" Foreground="{DynamicResource Ink1}" TextWrapping="Wrap"/>
+                        <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,4,0,0"
+                                   Text="При переключении на рабочий стол или другое приложение все клавиши снова работают."/>
+                    </StackPanel>
+                </DockPanel>
+            </StackPanel>
+        </Border>
+
+        <!-- Сочетания специальных возможностей -->
+        <local:SectionHead x:Name="HotHead" Title="Сочетания Windows"/>
+        <UniformGrid x:Name="HotGrid" Columns="3">
+            <p:SetCard x:Name="StickyCard" Icon="kb" Number="1" Title="Shift пять раз"
+                       Text="Открывает запрос на включение залипания клавиш.">
+                <p:SetCard.State><p:StateWord x:Name="StickyWord" Text="—"/></p:SetCard.State>
+            </p:SetCard>
+            <p:SetCard x:Name="FilterCard" Icon="kb" Number="2" Title="Правый Shift на 8 секунд"
+                       Text="Включает запрос на фильтрацию коротких нажатий.">
+                <p:SetCard.State><p:StateWord x:Name="FilterWord" Text="—"/></p:SetCard.State>
+            </p:SetCard>
+            <p:SetCard x:Name="ToggleCard" Icon="kb" Number="3" Title="Num Lock на 5 секунд"
+                       Text="Предлагает озвучивать переключения Caps Lock, Num Lock и Scroll Lock.">
+                <p:SetCard.State><p:StateWord x:Name="ToggleWord" Text="—"/></p:SetCard.State>
+            </p:SetCard>
+        </UniformGrid>
+        <WrapPanel Margin="0,2,0,0">
+            <Button x:Name="BtnHotOff" Style="{StaticResource Primary}" Content="Отключить сочетания" Margin="0,0,10,8" IsEnabled="False" Click="HotOff_Click"/>
+            <Button x:Name="BtnHotRestore" Content="Вернуть как было" Margin="0,0,10,8" IsEnabled="False" Click="HotRestore_Click"/>
+        </WrapPanel>
+        <TextBlock Style="{StaticResource Caption}" Margin="0,2,0,0"
+                   Text="Отключается только вызов сочетанием клавиш. Сами функции остаются: их можно включить в «Параметрах» → «Специальные возможности» → «Клавиатура»."/>
+        <TextBlock x:Name="HotResult" Style="{StaticResource Caption}" Foreground="{DynamicResource Ink1}" Margin="0,6,0,0"/>
+
+        <!-- Клавиша Win -->
+        <local:SectionHead Title="Клавиша Win в игре"/>
+        <p:SetCard x:Name="WinCard" Icon="win" Number="4" Title="Блокировать Win в игре"
+                   Text="Случайное нажатие не откроет «Пуск». Сочетания с Win тоже перестанут работать до выхода из игры.">
+            <p:SetCard.Right>
+                <CheckBox x:Name="WinLock" Style="{StaticResource Toggle}" IsEnabled="False"
+                          Click="WinLock_Click" AutomationProperties.Name="Блокировать клавишу Win, пока игра на переднем плане"/>
+            </p:SetCard.Right>
+            <p:SetCard.More>
+                <TextBlock x:Name="WinNote" Style="{StaticResource Body}" FontSize="13" Margin="0,-2,0,0"/>
+            </p:SetCard.More>
+        </p:SetCard>
+
+        <!-- Частота опроса мыши -->
+        <local:SectionHead Title="Частота опроса мыши"/>
+        <!-- Какие мыши видит Windows: модель и марка по кодам USB -->
+        <ItemsControl x:Name="MiceList" ItemTemplate="{StaticResource MouseCard}" Focusable="False" Margin="0,0,-10,0">
+            <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate><UniformGrid Columns="2"/></ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+        </ItemsControl>
+        <TextBlock x:Name="MiceNote" Style="{StaticResource Caption}" Margin="0,0,0,10" Visibility="Collapsed"
+                   Text="Клавиатуры и приёмники с дополнительными кнопками Windows тоже считает мышами, поэтому устройств в списке может быть больше одного. Какая мышь двигалась при замере, видно после него."/>
+        <Border Style="{StaticResource PkCard}" Padding="20,18">
+            <StackPanel>
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Right" Margin="24,0,0,0" VerticalAlignment="Top">
+                        <TextBlock x:Name="RateEmpty" Style="{StaticResource Caption}" FontSize="12.5" Foreground="{DynamicResource Ink2}" HorizontalAlignment="Right" Text="не измерено"/>
+                        <TextBlock x:Name="RateValue" Style="{StaticResource PkBig}" FontSize="34" LineHeight="38" Typography.NumeralAlignment="Tabular" HorizontalAlignment="Right" Visibility="Collapsed"/>
+                        <TextBlock x:Name="RateWhen" Style="{StaticResource Caption}" FontFamily="{StaticResource Din}" HorizontalAlignment="Right" TextAlignment="Right" Visibility="Collapsed"/>
+                    </StackPanel>
+                    <StackPanel MaxWidth="560" HorizontalAlignment="Left">
+                        <TextBlock Style="{StaticResource PkCardTitle}" Text="Сколько раз в секунду мышь сообщает о движении"/>
+                        <TextBlock Style="{StaticResource Caption}" FontSize="12.5" Margin="0,4,0,0"
+                                   Text="Нажмите «Измерить» и три секунды быстро водите мышью кругами, не останавливаясь."/>
+                    </StackPanel>
+                </DockPanel>
+                <p:PollScale x:Name="Poll" Margin="0,14,0,0"/>
+                <!-- Где поднять частоту: показывается, если последний замер не выше 250 Гц -->
+                <p:Callout x:Name="RaiseBlock" Kind="Warn" Margin="0,12,0,0" Visibility="Collapsed">
+                    <p:Callout.More>
+                        <TextBlock Style="{StaticResource Caption}" Margin="0,-4,0,0"
+                                   Text="После смены частоты нажмите «Измерить ещё раз» — здесь будет видно, что изменилось."/>
+                    </p:Callout.More>
+                </p:Callout>
+                <WrapPanel Margin="0,14,0,0">
+                    <Button x:Name="BtnMeasure" Content="Измерить" Margin="0,0,16,0" Click="Measure_Click"/>
+                    <TextBlock x:Name="RateCompare" Style="{StaticResource RowTitle}" FontSize="13.5" VerticalAlignment="Center" Visibility="Collapsed"/>
+                </WrapPanel>
+                <TextBlock x:Name="RateNote" Style="{StaticResource Caption}" FontSize="12.5" Margin="0,8,0,0"/>
+            </StackPanel>
+        </Border>
+
+        <!-- Указатель: ускорение (перенесено сюда с вкладки «Оптимизация») и скорость для справки -->
+        <local:SectionHead Title="Указатель"/>
+        <UniformGrid x:Name="PointerGrid" Columns="2">
+            <p:SetCard Icon="accel" Title="Ускорение мыши выключено"
+                       Text="Движение прицела зависит только от движения руки: быстрый рывок и медленное ведение на одно и то же расстояние поворачивают одинаково. В Windows это галочка «Повышенная точность указателя». Действует сразу.">
+                <p:SetCard.Right>
+                    <CheckBox x:Name="AccelOff" Style="{StaticResource Toggle}" IsEnabled="False"
+                              Click="AccelOff_Click" AutomationProperties.Name="Ускорение мыши выключено"/>
+                </p:SetCard.Right>
+            </p:SetCard>
+            <p:SetCard Icon="pointer" Title="Скорость указателя (обычная — 10)"
+                       Text="Для справки: показывается как есть, программа её не меняет.">
+                <p:SetCard.Right>
+                    <TextBlock x:Name="SpeedValue" Style="{StaticResource PkNum}" FontSize="18" Text="—"/>
+                </p:SetCard.Right>
+                <p:SetCard.More>
+                    <p:SpeedCells x:Name="SpeedCells"/>
+                </p:SetCard.More>
+            </p:SetCard>
+        </UniformGrid>
+        <TextBlock x:Name="PointerNote" Style="{StaticResource Caption}" Margin="0,0,0,0"
+                   Text="Если обновление Windows снова включит ускорение, программа выключит его сама — как и остальные игровые настройки."/>
+    </StackPanel>
+</UserControl>

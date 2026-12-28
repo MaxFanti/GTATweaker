@@ -1,0 +1,194 @@
+<UserControl x:Class="GTAOptimazer.Panels.SocialPanel"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:sys="clr-namespace:System;assembly=mscorlib"
+    FontFamily="{StaticResource TextFont}" Foreground="{StaticResource Ink1}" SizeChanged="FitContent">
+    <UserControl.Resources>
+        <sys:String x:Key="TelegramUrl">https://t.me/+yz1HbhfHDD02NGM6</sys:String>
+        <Style x:Key="Outbound" TargetType="Path" BasedOn="{StaticResource Icon}">
+            <Setter Property="Data" Value="M2,12 L12,2 M3,2 H12 V11"/>
+            <Setter Property="Width" Value="12"/>
+            <Setter Property="Height" Value="12"/>
+            <Setter Property="StrokeThickness" Value="1.7"/>
+            <Setter Property="Margin" Value="12,1,0,0"/>
+        </Style>
+        <Style x:Key="Action" TargetType="Button">
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="Background" Value="#DB221F23"/>
+            <Setter Property="BorderBrush" Value="#32FFFFFF"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="FontSize" Value="16"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Padding" Value="18,12"/>
+            <Setter Property="HorizontalContentAlignment" Value="Center"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid>
+                            <Border Background="{TemplateBinding Background}" CornerRadius="9"/>
+                            <Border x:Name="Surface" BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="9"/>
+                            <ContentPresenter Margin="{TemplateBinding Padding}"
+                                              VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                                              HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"/>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Surface" Property="Background" Value="#17FFFFFF"/>
+                                <Setter TargetName="Surface" Property="BorderBrush" Value="{Binding Foreground, RelativeSource={RelativeSource TemplatedParent}}"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Surface" Property="BorderBrush" Value="White"/>
+                                <Setter TargetName="Surface" Property="BorderThickness" Value="2"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Surface" Property="Background" Value="#44000000"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="Project" TargetType="Button" BasedOn="{StaticResource Action}">
+            <Setter Property="BorderBrush" Value="#23FFFFFF"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="VerticalContentAlignment" Value="Stretch"/>
+            <Setter Property="ContentTemplate">
+                <Setter.Value>
+                    <DataTemplate>
+                        <Border CornerRadius="9" Padding="26,16" Margin="1">
+                            <Border.Background>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                    <GradientStop Color="#70100B11"/>
+                                    <GradientStop Color="#A1100B11" Offset=".42"/>
+                                    <GradientStop Color="#00100B11" Offset=".72"/>
+                                </LinearGradientBrush>
+                            </Border.Background>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="{Binding}" Foreground="White" FontFamily="{StaticResource Wordmark}"
+                                           FontWeight="Bold" RenderTransformOrigin=".5,.5">
+                                    <TextBlock.RenderTransform><SkewTransform AngleX="-10"/></TextBlock.RenderTransform>
+                                </TextBlock>
+                                <StackPanel Orientation="Horizontal" Margin="0,19,0,0">
+                                    <TextBlock Text="Зарегистрироваться" FontWeight="SemiBold" FontSize="15"/>
+                                    <Path Style="{StaticResource Outbound}"/>
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+                    </DataTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </UserControl.Resources>
+    <ScrollViewer x:Name="Scroll" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+        <Grid x:Name="Body" Margin="0,20" RenderOptions.BitmapScalingMode="HighQuality">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="1.65*" MinHeight="222"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition MinHeight="138"/>
+            </Grid.RowDefinitions>
+            <Border CornerRadius="12" BorderBrush="{StaticResource Line}" BorderThickness="1">
+                <Border.Background>
+                    <ImageBrush ImageSource="/GTATweaker;component/Assets/city.png" Stretch="UniformToFill"/>
+                </Border.Background>
+                <Border CornerRadius="11">
+                    <Border.Background>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                            <GradientStop Color="#DC100B11"/>
+                            <GradientStop Color="#C0100B11" Offset=".4"/>
+                            <GradientStop Color="#00100B11" Offset=".65"/>
+                        </LinearGradientBrush>
+                    </Border.Background>
+                    <StackPanel x:Name="Hero" VerticalAlignment="Center" HorizontalAlignment="Left" Margin="32,10">
+                        <TextBlock x:Name="Title" FontFamily="{StaticResource Wordmark}" FontWeight="Bold"
+                                   Foreground="White" RenderTransformOrigin=".5,.5">
+                            <TextBlock.RenderTransform><SkewTransform AngleX="-12"/></TextBlock.RenderTransform>
+                            <Run Text="FANTI"/><Run Text=" GAMES" Foreground="{StaticResource Majestic}"/>
+                        </TextBlock>
+                        <TextBlock x:Name="Invitation" FontSize="17" Foreground="#ECE6EA" Margin="0,4,0,21"
+                                   Text="Подписывайся и смотри мои видео о GTA RP."/>
+                        <StackPanel Orientation="Horizontal">
+                            <Button x:Name="YouTube" Style="{StaticResource Action}" Click="OpenLink"
+                                    Tag="https://www.youtube.com/@FantiGames" ToolTip="youtube.com/@FantiGames"
+                                    AutomationProperties.Name="Открыть канал @FantiGames на YouTube">
+                                <StackPanel Orientation="Horizontal">
+                                    <Border Width="28" Height="20" CornerRadius="6" Background="#FF0033" Margin="0,0,11,0">
+                                        <Path Fill="White" Data="M0,0 L8,4.5 0,9 Z" Margin="2,0,0,0"
+                                              HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                    </Border>
+                                    <TextBlock Text="YouTube" VerticalAlignment="Center"/>
+                                    <Path Style="{StaticResource Outbound}" Stroke="#C8BFC3"/>
+                                </StackPanel>
+                            </Button>
+                            <Button x:Name="Telegram" Style="{StaticResource Action}" Click="OpenLink" Margin="12,0,0,0"
+                                    Tag="{StaticResource TelegramUrl}" ToolTip="Открыть сообщество Fanti Games в Telegram"
+                                    AutomationProperties.Name="Вступить в сообщество Fanti Games в Telegram">
+                                <StackPanel Orientation="Horizontal">
+                                    <Border Width="24" Height="24" CornerRadius="12" Background="#26A5E4" Margin="0,0,11,0">
+                                        <Path Fill="White" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,1,1,0"
+                                              Data="M1,6 L14,0.5 Q16,-0.2 15.6,2 L13.6,12.4 Q13.3,14 11.6,13 L7.4,10 Q6.5,9.3 7.5,8.4 L12.1,4 Q12.8,3.2 11.7,3.9 L5.3,8.1 Q4.7,8.5 3.8,8.2 L1,7.3 Q-0.8,6.8 1,6 Z"/>
+                                    </Border>
+                                    <TextBlock Text="Telegram" VerticalAlignment="Center"/>
+                                    <Path Style="{StaticResource Outbound}" Stroke="#C8BFC3"/>
+                                </StackPanel>
+                            </Button>
+                        </StackPanel>
+                        <Button x:Name="Suggestions" Style="{StaticResource Action}" Tag="{StaticResource TelegramUrl}"
+                                Click="OpenLink" HorizontalAlignment="Left" Margin="-7,9,0,0" Padding="7,6"
+                                Background="Transparent" BorderBrush="Transparent" FontSize="14" FontWeight="Normal"
+                                AutomationProperties.Name="Предложить улучшение GTATweaker в Telegram">
+                            <TextBlock Foreground="#D7CFD2" TextWrapping="Wrap">Есть идея, как улучшить GTATweaker? <Run Text="Напиши в Telegram" Foreground="#77CFFF" FontWeight="SemiBold"/></TextBlock>
+                        </Button>
+                    </StackPanel>
+                </Border>
+            </Border>
+
+            <Grid Grid.Row="1" x:Name="Registration" Margin="0,24,0,20">
+                <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <StackPanel VerticalAlignment="Center" Margin="0,0,15,0">
+                    <TextBlock Text="Играй со мной" FontSize="25" FontWeight="Bold"/>
+                    <TextBlock Text="Выбери проект и укажи мой промокод при регистрации." TextWrapping="Wrap"
+                               FontSize="16" Foreground="{StaticResource Ink2}" Margin="0,5,0,0"/>
+                </StackPanel>
+                <Button x:Name="CopyButton" Grid.Column="1" Click="CopyPromo" Style="{StaticResource Action}"
+                        Background="{StaticResource RedTint}" BorderBrush="{StaticResource Accent}" Foreground="{StaticResource Accent}"
+                        VerticalAlignment="Center" Padding="19,11" ToolTip="Скопировать промокод FANTI"
+                        AutomationProperties.Name="Скопировать промокод FANTI">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock x:Name="Promo" Text="FANTI" FontFamily="{StaticResource Wordmark}" FontSize="24"
+                                   FontWeight="Bold" RenderTransformOrigin=".5,.5">
+                            <TextBlock.RenderTransform><SkewTransform AngleX="-12"/></TextBlock.RenderTransform>
+                        </TextBlock>
+                        <Line X1="0" X2="0" Y1="0" Y2="28" Stroke="{StaticResource Accent}" Opacity=".6"
+                              StrokeDashArray="3 3" VerticalAlignment="Center" Margin="19,0,16,0"/>
+                        <Path Style="{StaticResource Icon}" Data="M5,12 H3 Q1,12 1,10 V3 Q1,1 3,1 H10 Q12,1 12,3 V5 M9,7 H16 Q18,7 18,9 V16 Q18,18 16,18 H9 Q7,18 7,16 V9 Q7,7 9,7 Z"
+                              StrokeThickness="1.6" Stroke="{StaticResource Accent}" Margin="0,0,8,0"/>
+                        <TextBlock x:Name="CopyLabel" Text="Скопировать" Width="100" VerticalAlignment="Center"
+                                   FontSize="14" Foreground="{StaticResource Ink1}" AutomationProperties.LiveSetting="Polite"/>
+                    </StackPanel>
+                </Button>
+            </Grid>
+
+            <Grid Grid.Row="2">
+                <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="18"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                <Button x:Name="Majestic" Content="Majestic RP" Style="{StaticResource Project}" Foreground="#FF83A7"
+                        Tag="https://majestic-rp.ru/fanti" Click="OpenLink" ToolTip="majestic-rp.ru/fanti"
+                        AutomationProperties.Name="Зарегистрироваться на Majestic RP с промокодом FANTI">
+                    <Button.Background>
+                        <ImageBrush ImageSource="/GTATweaker;component/Assets/fanti-majestic.jpg" Stretch="UniformToFill" AlignmentX="Right"/>
+                    </Button.Background>
+                </Button>
+                <Button x:Name="Russia" Grid.Column="2" Content="Россия Онлайн" Style="{StaticResource Project}" Foreground="#86CFFF"
+                        Tag="https://russia.online/fanti" Click="OpenLink" ToolTip="russia.online/fanti"
+                        AutomationProperties.Name="Зарегистрироваться в России Онлайн с промокодом FANTI">
+                    <Button.Background>
+                        <ImageBrush ImageSource="/GTATweaker;component/Assets/fanti-russia.jpg" Stretch="UniformToFill" AlignmentX="Right"/>
+                    </Button.Background>
+                </Button>
+            </Grid>
+        </Grid>
+    </ScrollViewer>
+</UserControl>

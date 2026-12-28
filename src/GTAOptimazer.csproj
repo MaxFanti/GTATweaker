@@ -1,0 +1,84 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <!-- Windows Forms нужен только ради значка у часов (NotifyIcon). -->
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>GTATweaker</AssemblyName>
+    <AssemblyTitle>GTATweaker</AssemblyTitle>
+    <Product>GTATweaker</Product>
+    <RootNamespace>GTAOptimazer</RootNamespace>
+    <Version>1.0.0</Version>
+    <Description>Профили графики GTA V Legacy и Majestic RP, измерение FPS и диагностика ПК</Description>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <SatelliteResourceLanguages>ru</SatelliteResourceLanguages>
+    <ApplicationIcon>app.ico</ApplicationIcon>
+    <!-- Программа работает с правами администратора: чужую библиотеку из переменной DOTNET_STARTUP_HOOKS не подключать. -->
+    <StartupHookSupport>false</StartupHookSupport>
+    <!-- Программа у часов: меньше памяти и потоков важнее скорости сборки мусора. -->
+    <ServerGarbageCollector>false</ServerGarbageCollector>
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+    <TieredPGO>false</TieredPGO>
+    <!-- Манифест с requireAdministrator нужен и при сборке, и при публикации одного EXE. -->
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- Рабочие папки рядом с кодом (ролики, макеты, готовые сборки, iPhone) в программу не входят. В promo лежат ссылки
+         node_modules на папки, которые видны не из каждого окна Windows: из-за них сборка не могла перебрать файлы проекта. -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);promo\**;design\**;dist\**;app\**;ios\**;screenshots\**</DefaultItemExcludes>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Не подключать автоматически пространства Windows Forms: их типы совпадают по именам с WPF. -->
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+    <Resource Include="app.ico" />
+    <EmbeddedResource Include="..\LICENSE;..\COPYRIGHT.md" LogicalName="GTATweaker.%(Filename)%(Extension)" />
+    <Resource Include="Assets\scene\*.jpg" />
+    <!-- Значок панели на телефоне: «на экран Домой» и профиль для iPhone. -->
+    <EmbeddedResource Include="Assets\apple-touch-icon.png" LogicalName="apple-touch-icon.png" />
+    <!-- Страница панели на телефоне (план 2): HTML, CSS, JS и шрифт Geologica (SIL OFL 1.1), отдаёт PanelWeb.
+         Тестовые страницы Web\panel\test в программу не входят — их отдаёт с диска только проверочный сервер. -->
+    <EmbeddedResource Include="Web\panel\**" Exclude="Web\panel\test\**" LogicalName="panel.%(RecursiveDir)%(Filename)%(Extension)" />
+    <Resource Include="Assets\city.png" />
+    <Resource Include="Assets\fanti-majestic.jpg;Assets\fanti-russia.jpg" />
+    <Resource Include="Assets\studio-coupe-crimson.jpg" />
+    <!-- Стили оформления (Аркада, Сакура, Вулкан, Орбита): палитры и сцены «Обзора», выгружаются из мастерской макетов (export_app.mjs). -->
+    <EmbeddedResource Include="Styles\Assets\*.svg;Styles\Assets\themes.json" LogicalName="styles.%(Filename)%(Extension)" />
+    <!-- Шрифты стилей (SIL Open Font License 1.1, тексты лицензий встроены рядом): Golos Text, Press Start 2P, Russo One, Unbounded, Oswald. -->
+    <Resource Include="Styles\Fonts\*.ttf" />
+    <EmbeddedResource Include="Styles\Fonts\*-OFL.txt" LogicalName="fonts.%(Filename).txt" />
+    <!-- Образцы настоящих игр для самопроверки (план надёжности, шаг 4): итоги сессий без личного (сервер, программы, заметки)
+         и сырые записи .pulsegame.gz с ожиданиями .expect.json — «что обязано и не обязано найтись». -->
+    <EmbeddedResource Include="Samples\*.json.gz" LogicalName="samples.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Samples\raw\*.pulsegame.gz;Samples\raw\*.expect.json" LogicalName="samples.raw.%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Официальный PresentMon от Intel (MIT, v2.6.0, подписан Intel): через него записываются кадры в играх.
+         Встроен в программу, чтобы установщик был одним файлом; при первой записи распаковывается рядом. -->
+    <EmbeddedResource Include="third-party\PresentMon\PresentMon.exe" LogicalName="PresentMon.exe" />
+    <EmbeddedResource Include="third-party\PresentMon\LICENSE.txt" LogicalName="PresentMon.LICENSE.txt" />
+    <None Remove="third-party\**" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Редактор раскладок телефона в разделе «Телефон» (план 3): Microsoft Edge WebView2 (BSD-3, Microsoft).
+         WebView2Loader.dll лежит рядом с GTATweaker.exe (сборка без распаковки) и входит в установщик вместе с ним.
+         Без среды WebView2 на компьютере редактор открывается в браузере. -->
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4314.35" />
+  </ItemGroup>
+  <PropertyGroup>
+    <!-- Описания библиотек WebView2 (*.xml) в публикацию не нужны: установщик берёт только exe и dll. -->
+    <PublishReferencesDocumentationFiles>false</PublishReferencesDocumentationFiles>
+  </PropertyGroup>
+
+  <!-- Только для установщика (build-release.ps1, -p:AppPayload=…): архив установленной программы — GTATweaker.exe без распаковки
+       библиотек и библиотеки WPF рядом с ним. Установщик кладёт их в закрытую от записи папку установки (см. Installer). -->
+  <ItemGroup Condition="'$(AppPayload)' != ''">
+    <EmbeddedResource Include="$(AppPayload)" LogicalName="GTATweaker.app.zip" />
+  </ItemGroup>
+
+</Project>

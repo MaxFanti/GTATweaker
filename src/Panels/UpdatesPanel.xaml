@@ -1,0 +1,117 @@
+<UserControl x:Class="GTAOptimazer.Panels.UpdatesPanel"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:GTAOptimazer"
+             xmlns:p="clr-namespace:GTAOptimazer.Panels">
+    <UserControl.Resources>
+        <DataTemplate x:Key="ServiceCard">
+            <Border x:Name="card" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="0,13">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="1.1*"/>
+                        <ColumnDefinition Width="1.5*"/>
+                        <ColumnDefinition Width="170"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="{Binding Title}" Style="{StaticResource PkCardTitle}" VerticalAlignment="Center" Margin="0,0,15,0"/>
+                    <TextBlock Grid.Column="1" Text="{Binding Hint}" Style="{StaticResource SystemHint}" VerticalAlignment="Center" Margin="0,0,15,0"/>
+                    <p:StateWord Grid.Column="2" Text="{Binding Value}" Kind="{Binding Kind}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                </Grid>
+            </Border>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding Held}" Value="True">
+                    <Setter TargetName="card" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+    </UserControl.Resources>
+
+    <StackPanel x:Name="Root">
+        <Border Style="{StaticResource SystemSummary}">
+            <DockPanel>
+                <local:StatusPill x:Name="Pill" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="14,0,0,0" Visibility="Collapsed"/>
+                <StackPanel>
+                    <TextBlock x:Name="State" Style="{StaticResource SystemValue}" Text="Проверяю состояние обновлений…"/>
+                    <TextBlock Style="{StaticResource SystemHint}" Margin="0,5,0,0"
+                               Text="Правила действуют с запуска игры до выхода. Затем GTATweaker возвращает прежние настройки Windows."/>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+        <p:Callout x:Name="AdminNote" Margin="0,14,0,0" Visibility="Collapsed" HorizontalAlignment="Left" Text="Менять можно только с правами администратора."/>
+
+        <local:SectionHead Title="Правила на время игры"/>
+        <Grid x:Name="LeadGrid">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="1.05*"/>
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+            <StackPanel x:Name="GuardGrid">
+                <p:SetCard Icon="pause" Title="Пауза обновлений" Margin="0,0,0,10"
+                           Text="Приостановить службы обновления, чтобы снизить нагрузку на диск и сеть. Тип запуска служб сохранится.">
+                    <p:SetCard.Right>
+                        <CheckBox x:Name="GuardToggle" Style="{StaticResource Toggle}" IsEnabled="False" Click="GuardToggle_Click"
+                                  AutomationProperties.Name="Останавливать обновления на время игры"/>
+                    </p:SetCard.Right>
+                </p:SetCard>
+                <p:SetCard x:Name="NoRebootCard" Icon="restart" Title="Отложить перезагрузку"
+                           Text="Установить период активности Windows на ближайшие 12 часов. Это откладывает автоматический перезапуск из-за обновлений.">
+                    <p:SetCard.Right>
+                        <CheckBox x:Name="NoRebootToggle" Style="{StaticResource Toggle}" IsEnabled="False" Click="NoRebootToggle_Click"
+                                  AutomationProperties.Name="Отложить перезагрузку Windows на время игры"/>
+                    </p:SetCard.Right>
+                </p:SetCard>
+                <TextBlock x:Name="Result" Style="{StaticResource SystemHint}" Margin="0,10,0,0" Visibility="Collapsed" Foreground="{DynamicResource Ink1}"/>
+            </StackPanel>
+            <Border x:Name="DayCard" Grid.Column="1" Style="{StaticResource SystemSummary}">
+                <StackPanel>
+                    <DockPanel>
+                        <TextBlock x:Name="HoursText" DockPanel.Dock="Right" Style="{StaticResource PkNum}" Text="—"/>
+                        <TextBlock Text="Период активности" Style="{StaticResource PkCardTitle}" VerticalAlignment="Center"/>
+                    </DockPanel>
+                    <p:DayScale x:Name="Day" Margin="0,14,0,0"/>
+                    <WrapPanel Margin="0,8,0,0">
+                        <StackPanel Orientation="Horizontal" Margin="0,0,16,4">
+                            <p:LegendSwatch Kind="tint"/>
+                            <TextBlock Style="{StaticResource Caption}" Text="Без автоперезапуска" VerticalAlignment="Center"/>
+                        </StackPanel>
+                        <StackPanel x:Name="KeyWas" Orientation="Horizontal" Margin="0,0,16,4" Visibility="Collapsed">
+                            <p:LegendSwatch Kind="hatch"/>
+                            <TextBlock x:Name="KeyWasText" Style="{StaticResource Caption}" VerticalAlignment="Center"/>
+                        </StackPanel>
+                        <StackPanel x:Name="KeyGame" Orientation="Horizontal" Margin="0,0,16,4" Visibility="Collapsed">
+                            <p:LegendSwatch Kind="accent"/>
+                            <TextBlock Style="{StaticResource Caption}" Text="игра" VerticalAlignment="Center"/>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Margin="0,0,16,4">
+                            <p:LegendSwatch Kind="now"/>
+                            <TextBlock x:Name="KeyNowText" Style="{StaticResource Caption}" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </WrapPanel>
+                    <TextBlock x:Name="HoursNote" Style="{StaticResource SystemHint}" Margin="0,6,0,0"/>
+                    <Border x:Name="LastCard" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="0,12,0,0" Margin="0,12,0,0">
+                        <StackPanel>
+                            <DockPanel>
+                                <TextBlock x:Name="LastWhen" DockPanel.Dock="Right" Style="{StaticResource SystemHint}" Margin="10,0,0,0"/>
+                                <TextBlock Text="Последнее срабатывание" Style="{StaticResource PkCardTitle}"/>
+                            </DockPanel>
+                            <TextBlock x:Name="LastText" Style="{StaticResource SystemHint}" Text="Пока нет данных" Margin="0,3,0,0"/>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </Border>
+        </Grid>
+        <local:SectionHead Title="Центр обновления Windows"/>
+        <UniformGrid x:Name="NowGrid" Columns="2">
+            <p:SetCard x:Name="LoadCard" Icon="dl" Title="Загрузка обновлений">
+                <p:SetCard.Right><p:StateWord x:Name="LoadWord"/></p:SetCard.Right>
+            </p:SetCard>
+            <p:SetCard x:Name="RebootCard" Icon="restart" Title="Перезагрузка для установки">
+                <p:SetCard.Right><p:StateWord x:Name="RebootWord"/></p:SetCard.Right>
+            </p:SetCard>
+        </UniformGrid>
+        <ItemsControl x:Name="ServiceList" ItemTemplate="{StaticResource ServiceCard}" Focusable="False" Margin="0,6,0,0"/>
+    </StackPanel>
+</UserControl>

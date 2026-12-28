@@ -1,0 +1,156 @@
+<UserControl x:Class="GTAOptimazer.Panels.VisualPanel"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:GTAOptimazer"
+             xmlns:p="clr-namespace:GTAOptimazer.Panels">
+    <UserControl.Resources>
+        <Style x:Key="EffectChoice" TargetType="RadioButton" BasedOn="{StaticResource PkTile}">
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="Face" BorderThickness="1" CornerRadius="10" Background="{DynamicResource Raised}" BorderBrush="{DynamicResource Line}" Padding="15,13">
+                            <DockPanel>
+                                <Grid DockPanel.Dock="Left" Width="18" Height="18" VerticalAlignment="Top" Margin="0,2,11,0">
+                                    <Ellipse x:Name="Ring" Stroke="{DynamicResource Ink4}" StrokeThickness="1.5"/>
+                                    <Ellipse x:Name="Mark" Fill="{DynamicResource Accent}" Margin="4" Visibility="Collapsed"/>
+                                </Grid>
+                                <ContentPresenter/>
+                            </DockPanel>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Face" Property="BorderBrush" Value="{DynamicResource LineStrong}"/></Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Ring" Property="Stroke" Value="{DynamicResource Accent}"/>
+                                <Setter TargetName="Mark" Property="Visibility" Value="Visible"/>
+                                <Setter TargetName="Face" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+                                <Setter TargetName="Face" Property="Background" Value="{DynamicResource RedTint}"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Face" Property="Opacity" Value=".6"/></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <!-- Строка эффекта: название и пояснение слева, переключатель справа; линия между строками. -->
+        <DataTemplate x:Key="FxRow">
+            <Border x:Name="b" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="0,11">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel>
+                        <TextBlock Text="{Binding Title}" Style="{StaticResource RowTitle}" TextWrapping="Wrap"/>
+                        <TextBlock Text="{Binding Hint}" Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                    </StackPanel>
+                    <CheckBox Grid.Column="1" Style="{StaticResource Toggle}" IsChecked="{Binding Desired}" VerticalAlignment="Top" Margin="16,2,0,0"
+                              AutomationProperties.Name="{Binding Title}"/>
+                </Grid>
+            </Border>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding RelativeSource={RelativeSource PreviousData}}" Value="{x:Null}">
+                    <Setter TargetName="b" Property="BorderThickness" Value="0"/>
+                    <Setter TargetName="b" Property="Padding" Value="0,0,0,11"/>
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+    </UserControl.Resources>
+
+    <StackPanel x:Name="Root">
+        <Border Style="{StaticResource SystemSummary}">
+            <DockPanel>
+                <local:StatusPill x:Name="Pill" DockPanel.Dock="Right" Margin="16,0,0,0" Visibility="Collapsed"/>
+                <StackPanel>
+                    <TextBlock x:Name="State" Style="{StaticResource SystemValue}" Text="Проверяем эффекты Windows…"/>
+                    <TextBlock Style="{StaticResource SystemHint}" Margin="0,5,0,0"
+                               Text="Выберите профиль или настройте эффекты вручную. Изменения влияют на отклик окон и меню Windows."/>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <!-- профили Windows: плитки со шкалой «N из 12» -->
+        <local:SectionHead x:Name="ProfileHead" Title="Профиль Windows"/>
+        <Grid x:Name="Profiles">
+            <RadioButton x:Name="ProfilePretty" Style="{StaticResource EffectChoice}" GroupName="VisualProfile" Margin="0" Click="Profile_Click">
+                <StackPanel Margin="2">
+                    <DockPanel>
+                        <TextBlock x:Name="CountPretty" DockPanel.Dock="Right" FontFamily="{StaticResource Din}" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource Ink3}"/>
+                        <TextBlock Style="{StaticResource PkCardTitle}" Text="Красиво"/>
+                    </DockPanel>
+                    <p:FxMeter x:Name="MeterPretty" Margin="0,9,0,9" Visibility="Collapsed"/>
+                    <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" Text="Включены все эффекты."/>
+                </StackPanel>
+            </RadioButton>
+            <RadioButton x:Name="ProfileBalance" Style="{StaticResource EffectChoice}" GroupName="VisualProfile" Margin="0" Click="Profile_Click">
+                <StackPanel Margin="2">
+                    <DockPanel>
+                        <TextBlock x:Name="CountBalance" DockPanel.Dock="Right" FontFamily="{StaticResource Din}" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource Ink3}"/>
+                        <TextBlock Style="{StaticResource PkCardTitle}" Text="Баланс"/>
+                    </DockPanel>
+                    <p:FxMeter x:Name="MeterBalance" Margin="0,9,0,9" Visibility="Collapsed"/>
+                    <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap"
+                               Text="Без прозрачности и анимаций."/>
+                </StackPanel>
+            </RadioButton>
+            <RadioButton x:Name="ProfileSpeed" Style="{StaticResource EffectChoice}" GroupName="VisualProfile" Margin="0" Click="Profile_Click">
+                <StackPanel Margin="2">
+                    <DockPanel>
+                        <TextBlock x:Name="CountSpeed" DockPanel.Dock="Right" FontFamily="{StaticResource Din}" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource Ink3}"/>
+                        <TextBlock Style="{StaticResource PkCardTitle}" Text="Скорость"/>
+                    </DockPanel>
+                    <p:FxMeter x:Name="MeterSpeed" Margin="0,9,0,9" Visibility="Collapsed"/>
+                    <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap"
+                               Text="Только сглаживание шрифтов."/>
+                </StackPanel>
+            </RadioButton>
+        </Grid>
+        <TextBlock x:Name="ProfileNote" Style="{StaticResource Caption}" Margin="0,10,0,0" TextWrapping="Wrap"/>
+
+        <!-- эффекты переключателями по группам -->
+        <local:SectionHead x:Name="FxHead" Title="Эффекты"/>
+        <Grid x:Name="Rows">
+            <Border Style="{StaticResource PkCard}">
+                <StackPanel>
+                    <DockPanel Margin="0,0,0,12">
+                        <TextBlock x:Name="NoteAnim" DockPanel.Dock="Right" Style="{StaticResource Caption}"/>
+                        <TextBlock Text="Анимации" FontWeight="SemiBold" FontSize="16"/>
+                    </DockPanel>
+                    <ItemsControl x:Name="RowsAnim" ItemTemplate="{StaticResource FxRow}" Focusable="False"/>
+                </StackPanel>
+            </Border>
+            <Border Style="{StaticResource PkCard}">
+                <StackPanel>
+                    <DockPanel Margin="0,0,0,12">
+                        <TextBlock x:Name="NoteGlass" DockPanel.Dock="Right" Style="{StaticResource Caption}"/>
+                        <TextBlock Text="Прозрачность и тени" FontWeight="SemiBold" FontSize="16"/>
+                    </DockPanel>
+                    <ItemsControl x:Name="RowsGlass" ItemTemplate="{StaticResource FxRow}" Focusable="False"/>
+                </StackPanel>
+            </Border>
+            <Border Style="{StaticResource PkCard}">
+                <StackPanel>
+                    <DockPanel Margin="0,0,0,12">
+                        <TextBlock x:Name="NoteRead" DockPanel.Dock="Right" Style="{StaticResource Caption}"/>
+                        <TextBlock Text="Читаемость" FontWeight="SemiBold" FontSize="16"/>
+                    </DockPanel>
+                    <ItemsControl x:Name="RowsRead" ItemTemplate="{StaticResource FxRow}" Focusable="False"/>
+                </StackPanel>
+            </Border>
+        </Grid>
+
+        <!-- действия: прилипают к низу видимой области -->
+        <Border x:Name="Bar" Background="{DynamicResource Base}" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Margin="0,18,0,0" Padding="0,14">
+            <DockPanel>
+                <StackPanel x:Name="BarNotes" DockPanel.Dock="Right" VerticalAlignment="Center" MaxWidth="460" Margin="16,0,0,0">
+                    <TextBlock x:Name="AdminNote" Style="{StaticResource Caption}" TextAlignment="Right" TextWrapping="Wrap" Visibility="Collapsed"
+                               Text="Менять можно только с правами администратора."/>
+                    <TextBlock x:Name="Result" Style="{StaticResource Caption}" TextAlignment="Right" TextWrapping="Wrap"/>
+                </StackPanel>
+                <WrapPanel VerticalAlignment="Center">
+                    <Button x:Name="BtnApply" Style="{StaticResource Primary}" Content="Применить" Margin="0,0,10,0" IsEnabled="False" Click="Apply_Click"/>
+                    <Button x:Name="BtnRestore" Content="Вернуть как было" Margin="0,0,10,0" IsEnabled="False" Click="Restore_Click"/>
+                </WrapPanel>
+            </DockPanel>
+        </Border>
+    </StackPanel>
+</UserControl>
