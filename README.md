@@ -1,10 +1,10 @@
-# GTATweaker 1.0.2
+# GTATweaker 1.0.1
 
-[Скачать GTATweaker 1.0.2 для Windows x64](https://github.com/MaxFanti/GTATweaker/releases/download/v1.0.2/GTATweaker-1.0.2.exe) · [Последний выпуск](https://github.com/MaxFanti/GTATweaker/releases/latest) · [Все выпуски](https://github.com/MaxFanti/GTATweaker/releases)
+[Скачать GTATweaker 1.0.1 для Windows x64](https://github.com/MaxFanti/GTATweaker/releases/download/v1.0.1/GTATweaker-1.0.1.exe) · [Последний выпуск](https://github.com/MaxFanti/GTATweaker/releases/latest) · [Все выпуски](https://github.com/MaxFanti/GTATweaker/releases)
 
 GTATweaker помогает настроить графику GTA V Legacy и Majestic RP, измерить FPS и разобраться в зависаниях. Интерфейс на русском языке. [Изменения и ограничения выпуска](RELEASE.md) · [Лицензия](LICENSE)
 
-**Обновление с 1.0.0 и 1.0.1** доступно в приложении. Нажмите на номер версии внизу слева и выберите **Проверить обновления**. Для сборок со старой нумерацией есть [инструкция по ручному обновлению](#обновление-программы).
+**Если у вас прежняя 1.0.1 или 1.0.2**, [замените EXE вручную](#обновление-программы). В версии 1.0.0 нажмите на номер версии внизу слева и выберите **Проверить обновления**.
 
 ## Быстрый старт
 
@@ -114,9 +114,9 @@ GTATweaker помогает настроить графику GTA V Legacy и Ma
 
 ## Обновление программы
 
-**Ручная установка** понадобится, если у вас осталась сборка со старой нумерацией 1.x и программа не предлагает обновление. Приложение предлагает только версии с бо́льшим номером.
+**Ручная установка** нужна для перехода с прежней 1.0.1, версии 1.0.2 и более высоких номеров. Приложение предлагает только версии с бо́льшим номером. В новой 1.0.1 в разделе **Система → Монитор** есть кнопки для выбора всех доступных частот.
 
-1. Скачайте [GTATweaker 1.0.2](https://github.com/MaxFanti/GTATweaker/releases/download/v1.0.2/GTATweaker-1.0.2.exe) в отдельную папку и сверьте [контрольную сумму SHA-256](https://github.com/MaxFanti/GTATweaker/releases/download/v1.0.2/GTATweaker-1.0.2.sha256).
+1. Скачайте [GTATweaker 1.0.1](https://github.com/MaxFanti/GTATweaker/releases/download/v1.0.1/GTATweaker-1.0.1.exe) в отдельную папку и сверьте [контрольную сумму SHA-256](https://github.com/MaxFanti/GTATweaker/releases/download/v1.0.1/GTATweaker-1.0.1.sha256).
 2. Примените или сбросьте черновик графики. В меню значка GTATweaker рядом с часами выберите **Выход**.
 3. Дайте скачанному файлу имя прежнего EXE. Переместите его в папку программы с заменой и запустите. Так у вас останется один EXE, а ярлыки и автозапуск сохранят прежний путь.
 
@@ -135,7 +135,7 @@ GTATweaker помогает настроить графику GTA V Legacy и Ma
 Нужны Windows x64, PowerShell и .NET 10 SDK. Из корня исходников запустите
 
 ```powershell
-./src/build.ps1 -ReleaseTag 1.0.2
+./src/build.ps1 -ReleaseTag 1.0.1
 ```
 
 Скрипт собирает автономный EXE для win-x64 и проверяет собранную DLL через SDK до выдачи файлов. Отчёты восьми групп находятся в `out/check-*.txt`. Скриншоты на демонстрационных данных остаются в `out/screens`. В `release` появятся EXE, ZIP с исходным кодом и список SHA-256. Без `-ReleaseTag` базовое имя — `GTATweaker`. Метка меняет имя файла, версия продукта задана в проекте.
@@ -144,7 +144,7 @@ GTATweaker помогает настроить графику GTA V Legacy и Ma
 
 ```powershell
 $report = Join-Path $PWD 'full-checks.txt'
-Start-Process ./release/GTATweaker-1.0.2.exe -ArgumentList "--selftest `"$report`"" -Wait
+Start-Process ./release/GTATweaker-1.0.1.exe -ArgumentList "--selftest `"$report`"" -Wait
 ```
 
 Эта проверка задействует службы Windows и датчики. Перед публикацией пройдите [проверки на реальной системе](RELEASE.md). К EXE прилагается соответствующий архив исходников с [лицензией](LICENSE) и [сведениями об авторских правах](COPYRIGHT.md).
