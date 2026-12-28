@@ -141,6 +141,22 @@ public static class Diagnostics
         catch { return false; }
     }
 
+    internal static DiagFinding DiskSpaceFinding(string name, long free, long total, bool isSystem, Metrics metrics)
+    {
+        var level = DiskSpace.Level(free, total, isSystem);
+        if (level is not (Severity.Bad or Severity.Warn)) return null;
+        double percent = 100.0 * free / total;
+        string text = L.F("Свободно {0} из {1}.", Fmt.Size(free), Fmt.Size(total));
+        if (level == Severity.Bad && percent < 10) text += HardwareChecks.SsdFullNote(metrics, name);
+        return new DiagFinding
+        {
+            Level = level,
+            Title = level == Severity.Bad ? L.F("На диске {0} почти нет места", name) : L.F("На диске {0} мало места", name),
+            Detail = text, Count = Pct(percent),
+            Link = "tab:Очистка", LinkText = L.T("Освободить место — на вкладке «Очистка»")
+        };
+    }
+
     public static List<DiagItem> Run(Metrics metrics, IEnumerable<TweakItem> tweaks, AppSettings settings = null)
     {
         var found = new List<DiagItem>();
@@ -231,20 +247,16 @@ public static class Diagnostics
         else if (disks.Count == 0)
             Add(Severity.Info, L.T("Состояние дисков недоступно"), L.T("Температуру и износ дисков видно только с правами администратора."));
 
-        const string cleanLink = "tab:Очистка";
-        string cleanText = L.T("Освободить место — на вкладке «Очистка»");
         foreach (var drive in DriveInfo.GetDrives())
         {
             // Диск, который пропал или заблокирован (BitLocker, отключённый USB) между перечислением и запросом, бросает
             // исключение — без этой защиты из-за одного диска не показывалась вся «Диагностика».
             try
             {
-                if (drive.DriveType != DriveType.Fixed || !drive.IsReady || drive.TotalSize <= 0) continue;
-                double freePct = 100.0 * drive.AvailableFreeSpace / drive.TotalSize;
-                string name = drive.Name.TrimEnd('\\');
-                string text = L.F("Свободно {0} из {1}.", Fmt.Size(drive.AvailableFreeSpace), Fmt.Size(drive.TotalSize));
-                if (freePct < 10) Add(Severity.Bad, L.F("На диске {0} почти нет места", name), text + HardwareChecks.SsdFullNote(metrics, name), Pct(freePct), link: cleanLink, linkText: cleanText);
-                else if (freePct < 20) Add(Severity.Warn, L.F("На диске {0} мало места", name), text, Pct(freePct), link: cleanLink, linkText: cleanText);
+                if (drive.DriveType != DriveType.Fixed || !drive.IsReady) continue;
+                var finding = DiskSpaceFinding(drive.Name.TrimEnd('\\'), drive.AvailableFreeSpace, drive.TotalSize,
+                    drive.Name[..1].Equals(DiskCheck.SystemLetter, StringComparison.OrdinalIgnoreCase), metrics);
+                if (finding != null) found.Add(finding);
             }
             catch { }
         }

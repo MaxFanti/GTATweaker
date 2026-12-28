@@ -792,10 +792,15 @@ public partial class MainWindow : Window
                 string letter = d.Name.TrimEnd('\\');
                 var vm = drives.FirstOrDefault(x => x.Letter == letter);
                 if (vm == null) { vm = new DriveVm { Letter = letter }; drives.Add(vm); }
-                double freePct = 100.0 * d.AvailableFreeSpace / d.TotalSize;
-                vm.FreeText = L.F("{0} свободно", Fmt.Size(d.AvailableFreeSpace));
-                vm.Fraction = 1 - freePct / 100.0;
-                vm.BarBrush = freePct < 10 ? Palette.Bad : freePct < 15 ? Palette.Warn : Palette.Ink2;
+                long free = d.AvailableFreeSpace, total = d.TotalSize;
+                vm.FreeText = L.F("{0} свободно", Fmt.Size(free));
+                vm.Fraction = total > 0 ? 1 - (double)free / total : 0;
+                vm.BarBrush = DiskSpace.Level(free, total, letter[..1].Equals(DiskCheck.SystemLetter, StringComparison.OrdinalIgnoreCase)) switch
+                {
+                    Severity.Bad => Palette.Bad,
+                    Severity.Warn => Palette.Warn,
+                    _ => Palette.Ink2
+                };
             }
         }
         catch { }

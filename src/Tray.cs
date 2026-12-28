@@ -253,11 +253,11 @@ public sealed class Alerts
             try
             {
                 var drive = new DriveInfo(Path.GetPathRoot(Environment.SystemDirectory));
-                double freePct = 100.0 * drive.AvailableFreeSpace / drive.TotalSize;
-                if (freePct < 10)
+                long free = drive.AvailableFreeSpace;
+                if (DiskSpace.Level(free, drive.TotalSize, isSystem: true) == Severity.Bad)
                 {
                     lastDisk = now;
-                    tray.Notify(L.T("Мало места на системном диске"), L.F("Свободно {0}. Вкладка «Очистка» покажет, что можно удалить.", Fmt.Size(drive.AvailableFreeSpace)), true);
+                    tray.Notify(L.T("Мало места на системном диске"), L.F("Свободно {0}. Вкладка «Очистка» покажет, что можно удалить.", Fmt.Size(free)), true);
                 }
             }
             catch { }

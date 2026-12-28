@@ -77,6 +77,7 @@ internal static class ToolChecks
 
         Check("Заголовок диагностики обновляется при появлении и снятии замечаний", MainWindow.DiagnosticHeading(0, 0) == "Всё в порядке"
             && MainWindow.DiagnosticHeading(0, 1) == "Есть замечания" && MainWindow.DiagnosticHeading(1, 2).Contains("серьёзные"));
+        CheckDiskSpace(Check);
         Check("Ни одна категория удаления не выбрана заранее", Cleaner.BuildItems().All(i => !i.Selected));
         Check("Автоочистка требует явного выбора", Cleaner.WeeklyItems(new AppSettings()).Count == 0);
         static CleanupResult Run(Func<long> clean) => CleanupResult.Run(new CleanItem { Title = "Кэш", Bytes = 100, Clean = clean });
@@ -93,6 +94,31 @@ internal static class ToolChecks
         Check("Уменьшение свободного места и неизвестный размер показываются отдельно",
             CleanupResult.SpaceChange("C", 200, 100).Contains("уменьшилось") && CleanupResult.SpaceChange("C", null, 300).Contains("Не удалось"));
         return string.Join(Environment.NewLine, lines);
+    }
+
+    private static void CheckDiskSpace(Action<string, bool> check)
+    {
+        const long GiB = 1L << 30;
+        static DiagFinding Finding(long free, long total) =>
+            Diagnostics.DiskSpaceFinding("C:", free * GiB, total * GiB, isSystem: true, metrics: null);
+        static int Score(DiagFinding finding) =>
+            HealthScore.Compute(finding == null ? [] : [finding], [], DateTime.Now).Score;
+
+        var ample = Finding(150, 1000);
+        check("150 ГБ на системном диске не вызывают предупреждения и не снижают оценку здоровья",
+            ample == null && Score(ample) == 100 && Finding(150, 2048) == null &&
+            new ScanVolume { Free = 150 * GiB, Total = 2048 * GiB, IsSystem = true }.SpaceLevel == Severity.Ok);
+        var low = Finding(20, 512);
+        check("При малом запасе сохраняются предупреждение, ссылка на очистку и штраф",
+            low is { Level: Severity.Warn, Link: "tab:Очистка" } && Score(low) == 100 - HealthScore.WarnPoints);
+        var critical = Finding(8, 64);
+        check("Меньше 10 ГБ на системном томе критично даже при остатке больше 10 %",
+            critical?.Level == Severity.Bad && Score(critical) == 100 - HealthScore.BadPoints);
+        check("Границы по объёму и проценту учитываются вместе",
+            Finding(50, 1024) == null && Finding(49, 1024)?.Level == Severity.Warn &&
+            Finding(19, 512)?.Level == Severity.Bad && Finding(10, 100)?.Level == Severity.Warn && Finding(10, 50) == null);
+        check("Неизвестный объём и небольшой свободный том данных не дают ложной тревоги",
+            Finding(0, 0) == null && DiskSpace.Level(5 * GiB, 8 * GiB, isSystem: false) == Severity.Ok);
     }
 
     private static void CheckPower(Action<string, bool> check)
