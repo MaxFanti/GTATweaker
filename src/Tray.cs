@@ -225,7 +225,7 @@ public sealed class Alerts
 
     public Alerts(TrayIcon tray, AppSettings settings) { this.tray = tray; this.settings = settings; }
 
-    public void Check(double gpuTemp, double ramAvailGb)
+    public void Check(double gpuTemp, double ramAvailGb, string gpuName = null)
     {
         if (!settings.AlertsEnabled) return;
         var now = DateTime.Now;
@@ -234,7 +234,7 @@ public sealed class Alerts
         if (hot >= 3 && now - lastHot > Cooldown)
         {
             lastHot = now;
-            tray.Notify(L.T("Видеокарта перегревается"), LaptopCheck.Applies
+            tray.Notify(string.IsNullOrEmpty(gpuName) ? L.T("Видеокарта перегревается") : $"{HardwareInfo.ShortGpu(gpuName)} перегревается", LaptopCheck.Applies
                 ? L.F("Сейчас {0:0} °C.", gpuTemp) + " " + LaptopCheck.CoolingTip()
                 : L.F("Сейчас {0:0} °C. Проверьте, крутятся ли вентиляторы; не стала ли видеокарта горячее, чем раньше, видно в разделе «Вентиляторы».", gpuTemp), true);
         }

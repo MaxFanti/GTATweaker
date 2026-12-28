@@ -8,6 +8,7 @@ namespace GTAOptimazer.Services;
 
 public class GpuSample
 {
+    public string Id = "";
     public string Name = "";
     public string Driver = "";
     public double Temp = double.NaN, Load = double.NaN, MemUsed = double.NaN, MemTotal = double.NaN;
@@ -103,6 +104,55 @@ public sealed class Metrics : IDisposable
     public string CpuName { get; private set; } = "";
     public int CpuBaseMhz { get; private set; }
     public volatile GpuSample Gpu = new();
+    public volatile IReadOnlyList<GpuAdapter> GpuInventory = Array.Empty<GpuAdapter>();
+    private volatile GpuSample[] otherWindowsCards = [];
+
+    // Gpu остаётся картой активной игры. Для интерфейса и диагностики берём все карты.
+    public List<GpuSample> GpuSnapshot()
+    {
+        var now = DateTime.Now;
+        var age = GpuMaxAgeSeconds;
+        bool Fresh(GpuSample s) => (now - s.At).TotalSeconds < age;
+        var active = Gpu;
+        var live = new List<GpuSample>();
+        if (SmiFresh)
+        {
+            lock (smiCards)
+                foreach (var bus in smiOrder)
+                    if (Fresh(smiCards[bus])) live.Add(smiCards[bus]);
+        }
+        if (live.Count == 0 && Fresh(active)) live.Add(active);
+        live.AddRange(otherWindowsCards.Where(s => Fresh(s) && (s.Vendor != "NVIDIA" || active.Source != "nvidia-smi")));
+        return MatchCards(Adapters, GpuInventory, live);
+    }
+
+    internal static List<GpuSample> MatchCards(IReadOnlyList<KmtAdapter> adapters,
+        IReadOnlyList<GpuAdapter> inventory, List<GpuSample> live)
+    {
+        // Сопоставление один к одному: одинаковые модели на разных PCI-шинах не склеиваются.
+        var result = new List<GpuSample>();
+        var remaining = new List<GpuSample>(live);
+        var hardware = inventory.ToList();
+        foreach (var a in adapters)
+        {
+            var info = hardware.FirstOrDefault(x => x.Name.Equals(a.Name, StringComparison.OrdinalIgnoreCase));
+            if (info != null) hardware.Remove(info);
+            Add(a.Key, a.Name, a.Vendor, info?.Driver ?? "", a.DedicatedBytes / 1048576d);
+        }
+        foreach (var a in hardware)
+            Add(a.Pnp, a.Name, a.Vendor, a.Driver, a.VramGb * 1024);
+        result.AddRange(remaining);
+        return result;
+
+        void Add(string id, string name, string vendor, string driver, double memory)
+        {
+            var match = remaining.FirstOrDefault(x => id != "" && x.Id == id)
+                ?? remaining.FirstOrDefault(x => x.Source != "windows" && x.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+            if (match != null) remaining.Remove(match);
+            result.Add(match ?? new GpuSample { Id = id, Name = name, Vendor = vendor, Driver = driver,
+                MemTotal = memory > 0 ? memory : double.NaN });
+        }
+    }
     public volatile List<PhysDisk> Disks = new();
     public volatile bool DisksLoaded;
 
@@ -388,6 +438,7 @@ public sealed class Metrics : IDisposable
     {
         KmtAdapter main = null;
         string luid = "", driver = "";
+        List<GpuDriverInfo> drivers = [];
         uint handle = 0;
         var caps = (Max: double.NaN, Warning: double.NaN, MaxFanRpm: double.NaN);
         var prev = new Dictionary<string, CounterSample>();
@@ -400,7 +451,8 @@ public sealed class Metrics : IDisposable
         bool enginesMissing = false;
         while (!disposed)
         {
-            if (!WindowsGpuNeeded) { prev.Clear(); nextCategories = 0; WaitGpu(1000); continue; }
+            if (!WindowsGpuNeeded && !Adapters.Any(a => a.Vendor != "NVIDIA"))
+            { prev.Clear(); nextCategories = 0; WaitGpu(1000); continue; }
             bool watched = Watched, onBattery = PowerWatch.OnBattery;
             DiscreteAsleep = AsleepFor(HybridLaptop, onBattery, GameActive, Shown);
             try
@@ -418,8 +470,9 @@ public sealed class Metrics : IDisposable
                     caps = Kmt.Caps(handle);
                     try
                     {
-                        var d = GpuDriver.ReadAdapters();
-                        driver = (d.FirstOrDefault(x => main != null && x.Name.Equals(main.Name, StringComparison.OrdinalIgnoreCase)) ?? d.FirstOrDefault())?.Version ?? "";
+                        drivers = GpuDriver.ReadAdapters();
+                        driver = (main == null ? drivers.FirstOrDefault() :
+                            drivers.FirstOrDefault(x => x.Name.Equals(main.Name, StringComparison.OrdinalIgnoreCase)))?.Version ?? "";
                     }
                     catch { }
                     prev.Clear();
@@ -449,7 +502,6 @@ public sealed class Metrics : IDisposable
                     {
                         var e = GpuVendors.ParseEngine(d.InstanceName);
                         if (!GpuVendors.IsLoadEngine(e.Type)) continue;
-                        if (luid != "" && !e.Luid.Equals(luid, StringComparison.OrdinalIgnoreCase)) continue;
                         next[d.InstanceName] = d.Sample;
                         if (prev.TryGetValue(d.InstanceName, out var p))
                         {
@@ -481,7 +533,8 @@ public sealed class Metrics : IDisposable
                         if (integrated && shared != null && shared.Contains(d.InstanceName)) used += shared[d.InstanceName].RawValue / mib;
                     }
 
-                if (engines != null && luid != "" && memInstances > 0 && !adapterSeen && next.Count == 0)
+                bool mainSeen = adapterSeen || next.Keys.Any(key => GpuVendors.ParseEngine(key).Luid.Equals(luid, StringComparison.OrdinalIgnoreCase));
+                if (engines != null && luid != "" && memInstances > 0 && !adapterSeen && !mainSeen)
                 {
                     // Адаптера с таким LUID в счётчиках нет (драйвер переустановлен): «0 %» было бы неправдой и давало ложный
                     // вывод «игра упирается в процессор». Показаний нет, видеокарта ищется заново.
@@ -489,11 +542,46 @@ public sealed class Metrics : IDisposable
                     reopen = true;
                     Health.Fail(GpuPart, L.T("видеокарта сменила номер в Windows (переустановка драйвера?) — ищу заново"));
                 }
-                else if (engines != null && double.IsNaN(load) && luid != "" && (adapterSeen || next.Count > 0)) load = 0;   // адаптер на месте, программ с графикой нет
+                else if (engines != null && double.IsNaN(load) && luid != "" && (adapterSeen || mainSeen)) load = 0;
                 if (full) { lastLoad = load; lastUsed = used; }
 
+                // Вторичные адаптеры используют ту же выборку счётчиков, каждый со своим LUID.
+                if (full && Adapters.Count > 1)
+                {
+                    var others = new List<GpuSample>();
+                    foreach (var card in Adapters)
+                    {
+                        if (card.Key == luid || (card.Vendor == "NVIDIA" && !WindowsGpuNeeded)) continue;
+                        var mem = dedicated?.Values.Cast<InstanceData>().FirstOrDefault(d =>
+                            GpuVendors.ParseEngine(d.InstanceName).Luid.Equals(card.Key, StringComparison.OrdinalIgnoreCase));
+                        double cardUsed = mem == null ? double.NaN : mem.RawValue / mib;
+                        if (card.Integrated && mem != null && shared?.Contains(mem.InstanceName) == true)
+                            cardUsed += shared[mem.InstanceName].RawValue / mib;
+                        double cardLoad = GpuVendors.Load(samples, card.Key);
+                        if (double.IsNaN(cardLoad) && engines != null && mem != null) cardLoad = 0;
+                        uint h = SpareDiscrete(card) ? 0 : Kmt.Open(card.LuidHigh, card.LuidLow);
+                        try
+                        {
+                            var sensors = Kmt.Read(h, card.Node3D);
+                            others.Add(new GpuSample { Id = card.Key, Name = card.Name, Vendor = card.Vendor,
+                                Driver = drivers.FirstOrDefault(x => x.Name.Equals(card.Name, StringComparison.OrdinalIgnoreCase))?.Version
+                                    ?? GpuInventory.FirstOrDefault(x => x.Name == card.Name)?.Driver ?? "",
+                                Source = "windows", At = DateTime.Now, Load = cardLoad, MemUsed = cardUsed,
+                                MemTotal = (card.DedicatedBytes + (card.Integrated ? card.SharedBytes : 0)) / mib,
+                                Temp = sensors.TempC, Clock = sensors.ClockMhz, FanRpm = sensors.FanRpm, PowerPct = sensors.PowerPct });
+                        }
+                        finally { Kmt.Close(h); }
+                    }
+                    otherWindowsCards = others.ToArray();
+                }
+                if (!WindowsGpuNeeded)
+                {
+                    WaitGpu(GpuPeriodMs(watched, onBattery));
+                    continue;
+                }
+
                 if (integrated && main != null) total = (main.DedicatedBytes + main.SharedBytes) / mib;
-                else if (FallbackVramGb > 0) total = FallbackVramGb * 1024;
+                else if (FallbackVramGb > 0 && (main == null || main.Name == FallbackGpuName)) total = FallbackVramGb * 1024;
                 else if (main?.DedicatedBytes > 0) total = main.DedicatedBytes / mib;
 
                 // Спящая отдельная карта ноутбука: её датчики не опрашиваются и сама она не держится открытой — иначе она
@@ -511,12 +599,13 @@ public sealed class Metrics : IDisposable
                 if (!WindowsGpuNeeded) continue;          // пока считали, вернулся nvidia-smi — его показания главнее
                 Gpu = new GpuSample
                 {
+                    Id = luid,
                     Name = main?.Name is string mn && mn != "" ? mn : FallbackGpuName,
-                    Driver = driver != "" ? driver : FallbackGpuDriver,
+                    Driver = driver != "" || (main != null && main.Name != FallbackGpuName) ? driver : FallbackGpuDriver,
                     Vendor = main?.Vendor ?? "", Source = "windows",
                     Load = load, MemUsed = used, MemTotal = total,
                     // Драйвер температуру не отдаёт (старые и ноутбучные карты) — берётся у MSI Afterburner, если он запущен.
-                    Temp = !double.IsNaN(perf.TempC) ? perf.TempC : Afterburner.GpuTempC(), TempWarning = caps.Warning,
+                    Temp = double.IsNaN(perf.TempC) && Adapters.Count <= 1 ? Afterburner.GpuTempC() : perf.TempC, TempWarning = caps.Warning,
                     Clock = perf.ClockMhz, PowerPct = perf.PowerPct, FanRpm = perf.FanRpm, Fan = fan,
                     // Причин снижения частоты Windows не сообщает; достигнутый предел температуры из драйвера — надёжный признак.
                     LimitThermal = !double.IsNaN(perf.TempC) && !double.IsNaN(caps.Max) && perf.TempC >= caps.Max,
@@ -1000,10 +1089,17 @@ public sealed class Metrics : IDisposable
         Volatile.Write(ref lastSmiTicks, DateTime.UtcNow.Ticks);
         string bus = g.Source;          // временно: адрес на шине из последней колонки
         g.Source = "nvidia-smi";
-        if (double.IsNaN(g.Temp)) g.Temp = Afterburner.GpuTempC();     // «[N/A]» у старых ноутбучных карт
+        g.Id = bus;
+        if (double.IsNaN(g.Temp) && Adapters.Count <= 1) g.Temp = Afterburner.GpuTempC();
 
         lock (smiCards)
         {
+            if (gen != Volatile.Read(ref smiGen)) return;
+            if (smiOrder.RemoveAll(key => (g.At - smiCards[key].At).TotalSeconds > 10) > 0)
+            {
+                foreach (var key in smiCards.Keys.Except(smiOrder).ToArray()) smiCards.Remove(key);
+                smiMain = -1;
+            }
             if (!smiCards.ContainsKey(bus)) smiOrder.Add(bus);
             smiCards[bus] = g;
             if (smiOrder.Count == 1) Gpu = g;

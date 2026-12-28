@@ -109,8 +109,15 @@ public partial class MainWindow
         HeroButtons.Margin = new Thickness(0, compact ? 12 : 22, 0, 0);
         HomeTitle.FontSize = compact || w < 1050 ? 21 : 26;
         double rowHeight = h < 540 ? 44 : compact ? 48 : Math.Clamp((h - heroHeight - 297) / 3, 54, 76);
-        foreach (var panel in new[] { HardwareSummary, StatusRows })
-            foreach (var row in panel.Children.OfType<Button>()) row.Height = rowHeight;
+        foreach (var row in StatusRows.Children.OfType<Button>()) row.Height = rowHeight;
+        FitHardwareRows(rowHeight);
+    }
+
+    private void FitHardwareRows(double height)
+    {
+        double rowHeight = Math.Max(44, height * 3 / (2 + gpuRows.Count));
+        GpuRows.Tag = rowHeight;
+        foreach (var row in HardwareSummary.Children.OfType<Button>()) row.Height = rowHeight;
     }
 
     private void Group_Click(object sender, RoutedEventArgs e)
@@ -238,13 +245,11 @@ public partial class MainWindow
 
     private void PushMeters()
     {
-        double graphics = gpuOk ? gpu.Load : double.NaN;
         double memory = total > 0 ? 100 * (1 - avail / total) : double.NaN;
         CpuPercent.Text = Percent(load);
-        GpuPercent.Text = Percent(graphics);
         RamPercent.Text = Percent(memory);
         CpuTrace.Push(load);
-        GpuTrace.Push(graphics);
+        foreach (var row in gpuRows) row.Trace.Push(row.Card.Load);
         RamTrace.Push(memory);
         static string Percent(double value) => double.IsFinite(value) ? $"{value:0}%" : "—";
     }

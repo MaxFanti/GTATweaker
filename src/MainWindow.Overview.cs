@@ -32,6 +32,10 @@ public class CompVm : Notifier
     private string model = "—", value = "";
     public string Model { get => model; set => Set(ref model, value); }
     public string Value { get => value; set => Set(ref this.value, value); }
+    public GpuSample Card { get; set; }
+    public UsageTrace Trace { get; init; }
+    private string percent = "—";
+    public string Percent { get => percent; set => Set(ref percent, value); }
 }
 
 public partial class MainWindow
@@ -40,6 +44,8 @@ public partial class MainWindow
     private HardwareInfo hw = new();
     private readonly ObservableCollection<ReadingVm> readings = new();
     private readonly List<CompVm> compItems = new();
+    private List<CompVm> gpuRows = new();
+    private string selectedGpu;
 
     private static Geometry GetIcon(string key) => (Geometry)Application.Current.FindResource(key);
 
@@ -54,13 +60,18 @@ public partial class MainWindow
     };
 
 
-    private void InitOverview()
+    private void InitComponents()
     {
-        foreach (Comp c in new[] { Comp.Cpu, Comp.Gpu, Comp.Ram, Comp.Storage, Comp.Board })
+        foreach (Comp c in new[] { Comp.Cpu, Comp.Ram, Comp.Storage, Comp.Board })
             compItems.Add(new CompVm { Comp = c, Icon = GetIcon(CompIcon(c)), Title = CompTitle(c) });
-        CompList.ItemsSource = compItems;
         HardwareSummary.DataContext = compItems;
         CompRows.ItemsSource = readings;
+        UpdateGpuRows([new GpuSample()]);
+    }
+
+    private void InitOverview()
+    {
+        InitComponents();
 
         // Паспорт железа читается один раз в фоне.
         // Запуск в трей (автозапуск при входе в Windows): чтение отложено до 25 с, пока окно не откроют, — не спорит с запуском Windows и игр.
@@ -84,6 +95,7 @@ public partial class MainWindow
             OnUi(() =>
             {
                 hw = info;
+                metrics.GpuInventory = info.Gpus;
                 metrics.FallbackGpuName = info.MainGpu?.Name ?? "";
                 metrics.FallbackGpuDriver = info.MainGpu?.Driver ?? "";
                 metrics.FallbackVramGb = info.MainGpu?.VramGb ?? 0;
@@ -94,7 +106,44 @@ public partial class MainWindow
         });
     }
 
-    private void Hardware_Click(object sender, RoutedEventArgs e) => OpenComp((Comp)((Button)sender).Tag);
+    private void Hardware_Click(object sender, RoutedEventArgs e)
+    {
+        var button = (Button)sender;
+        OpenComp((Comp)button.Tag, (button.DataContext as CompVm)?.Card?.Id);
+    }
+
+    private void UpdateGpuRows(List<GpuSample> cards)
+    {
+        if (cards.Count == 0) cards.Add(new GpuSample());
+        if (!gpuRows.Select(row => row.Card.Id).SequenceEqual(cards.Select(card => card.Id)))
+        {
+            int previous = gpuRows.FindIndex(row => row.Card.Id == selectedGpu);
+            gpuRows = cards.Select((card, i) => new CompVm
+            {
+                Comp = Comp.Gpu, Card = card, Icon = GetIcon("IcoGpu"),
+                Title = cards.Count == 1 ? CompTitle(Comp.Gpu) : $"Видеокарта {i + 1}",
+                Trace = new UsageTrace { LineColor = Color.FromRgb(121, 174, 255) }
+            }).ToList();
+            GpuRows.ItemsSource = gpuRows;
+            CompList.ItemsSource = compItems.Take(1).Concat(gpuRows).Concat(compItems.Skip(1)).ToList();
+            if (comp == Comp.Gpu && !cards.Any(g => g.Id == selectedGpu))
+                selectedGpu = cards[previous >= 0 && previous < cards.Count ? previous : 0].Id;
+            if (StatusRows.Children.OfType<Button>().FirstOrDefault()?.Height is double height && double.IsFinite(height))
+                FitHardwareRows(height);
+        }
+        for (int i = 0; i < cards.Count; i++)
+        {
+            var row = gpuRows[i];
+            var card = row.Card = cards[i];
+            row.Model = card.Name == "" ? "—" : HardwareInfo.ShortGpu(card.Name);
+            row.Percent = double.IsFinite(card.Load) ? $"{card.Load:0}%" : "—";
+            row.Value = double.IsFinite(card.Temp) ? $"{card.Temp:0} °C  ·  {row.Percent}" : row.Percent;
+            row.Surface = comp == Comp.Gpu && card.Id == selectedGpu ? (Brush)FindResource("RedTint") : Brushes.Transparent;
+        }
+        FactGpu.Text = string.Join("\n", gpuRows.Select(row => row.Model));
+        FactVram.Text = string.Join("\n", cards.Select(g => g.MemTotal > 0 ? $"{g.MemTotal / 1024:0.#} ГБ" : "—"));
+        FactDriver.Text = string.Join("\n", cards.Select(g => g.Driver == "" ? "—" : g.Driver));
+    }
 
     private void ShowDetails(Comp? component)
     {
@@ -102,8 +151,9 @@ public partial class MainWindow
         PanelBody.Visibility = comp.HasValue ? Visibility.Visible : Visibility.Collapsed;
         HealthBlock.Visibility = comp.HasValue ? Visibility.Collapsed : Visibility.Visible;
         ToHealth.Visibility = comp.HasValue ? Visibility.Visible : Visibility.Collapsed;
-        foreach (var item in compItems)
-            item.Surface = item.Comp == comp ? (Brush)FindResource("RedTint") : Brushes.Transparent;
+        foreach (var item in compItems.Concat(gpuRows))
+            item.Surface = item.Comp == comp && (item.Card == null || item.Card.Id == selectedGpu)
+                ? (Brush)FindResource("RedTint") : Brushes.Transparent;
         PanelScroll.ScrollToTop();
     }
 
@@ -183,9 +233,10 @@ public partial class MainWindow
         base.OnPreviewMouseDown(e);
     }
 
-    private void OpenComp(Comp c)
+    private void OpenComp(Comp c, string gpuId = null)
     {
         if (page != PgOverview || expanded != HomeSection.Hardware) ShowHome(HomeSection.Hardware);
+        if (c == Comp.Gpu) selectedGpu = gpuId ?? gpuRows.FirstOrDefault(row => row.Card.Id == gpu.Id)?.Card.Id ?? gpuRows[0].Card.Id;
         ShowDetails(c);
         if (c == Comp.Ram) UpdateTopProcesses();
         CompGlyph.Data = GetIcon(CompIcon(c));
@@ -225,11 +276,8 @@ public partial class MainWindow
     {
         string gpuName = GpuShortName();
         double vram = gpuOk && gpu.MemTotal > 0 ? gpu.MemTotal / 1024d : hw.MainGpu?.VramGb ?? 0;
-        string driver = gpuOk && !string.IsNullOrEmpty(gpu.Driver) ? gpu.Driver : hw.MainGpu?.Driver;
+        UpdateGpuRows(metrics.GpuSnapshot());
         int build = Environment.OSVersion.Version.Build;
-        FactGpu.Text = string.IsNullOrEmpty(gpuName) ? "—" : gpuName;
-        FactVram.Text = vram > 0 ? $"{vram:0.#} ГБ" : "—";
-        FactDriver.Text = string.IsNullOrWhiteSpace(driver) ? "—" : driver;
         FactCpu.Text = Fmt.Plural(Environment.ProcessorCount, "поток", "потока", "потоков");
         FactOs.Text = $"Windows {(build >= 22000 ? 11 : 10)} · {build}";
         GraphicsEditor.UpdateAdapter(gpuName);
@@ -241,7 +289,6 @@ public partial class MainWindow
             var (model, reading) = item.Comp switch
             {
                 Comp.Cpu => (HardwareInfo.ShortCpu(metrics.CpuName ?? ""), LoadText(load, Afterburner.CpuTempC())),
-                Comp.Gpu => (GpuShortName(), gpuOk ? LoadText(gpu.Load, gpu.Temp) : "—"),
                 Comp.Ram => (total > 0 ? $"{total - avail:0.0} из {total:0.#} ГБ  {hw.RamType}" : "", Num(total > 0 ? 100 * (1 - avail / total) : double.NaN, "0", "%")),
                 Comp.Storage => (drive == null ? "" : $"Свободно на {drive.Name[..2]}", drive == null ? "" : Fmt.Size(drive.AvailableFreeSpace)),
                 _ => (hw.Board.Split('(')[0].Trim(), "")
@@ -254,18 +301,22 @@ public partial class MainWindow
         switch (c)
         {
             case Comp.Gpu:
-                CompModel.Text = GpuFullName() is string gn && gn != "" ? gn : L.T("Видеокарта не определена");
-                SetRow(5, gpuOk && gpu.Driver.Length > 0 ? gpu.Driver : hw.MainGpu?.Driver is string dv && dv != "" ? dv : "—");
+                var selected = gpuRows.FirstOrDefault(row => row.Card.Id == selectedGpu) ?? gpuRows[0];
+                var card = selected.Card;
+                CompName.Text = selected.Title;
+                CompModel.Text = card.Name != "" ? card.Name : L.T("Видеокарта не определена");
+                SetRow(5, card.Driver.Length > 0 ? card.Driver : "—");
                 // Температуру отдают драйвер NVIDIA и Windows (у отдельных видеокарт AMD и Intel); без неё главное число — загрузка.
-                bool hasTemp = gpuOk && !double.IsNaN(gpu.Temp);
+                bool hasTemp = double.IsFinite(card.Temp);
                 CompHero.Unit = hasTemp ? "°C" : "%"; CompHero.Format = "0";
-                CompHero.Value = hasTemp ? gpu.Temp : gpuOk ? gpu.Load : double.NaN;
-                CompHero.Foreground = hasTemp && gpu.Temp >= 83 ? Palette.Warn : Palette.Ink1;
-                SetRow(0, Num(gpuOk ? gpu.Load : double.NaN, "0", "%"));
-                SetRow(1, gpuOk ? gpu.PowerText : "—");
-                SetRow(2, Num(gpuOk ? gpu.Clock : double.NaN, "0", L.Pick("МГц", "MHz")));
-                SetRow(3, gpuOk ? gpu.FanText : "—");
-                SetRow(4, gpuOk && !double.IsNaN(gpu.MemUsed) ? $"{gpu.MemUsed / 1024:0.0} / {(double.IsNaN(gpu.MemTotal) ? hw.MainGpu?.VramGb ?? 0 : gpu.MemTotal / 1024):0.0} {Fmt.GbUnit}" : hw.MainGpu?.VramGb > 0 ? $"{hw.MainGpu.VramGb:0.#} {Fmt.GbUnit}" : "—");
+                CompHero.Value = hasTemp ? card.Temp : card.Load;
+                CompHero.Foreground = hasTemp && card.Temp >= 83 ? Palette.Warn : Palette.Ink1;
+                SetRow(0, Num(card.Load, "0", "%"));
+                SetRow(1, card.PowerText);
+                SetRow(2, Num(card.Clock, "0", L.Pick("МГц", "MHz")));
+                SetRow(3, card.FanText);
+                string capacity = card.MemTotal > 0 ? $"{card.MemTotal / 1024:0.#} {Fmt.GbUnit}" : "—";
+                SetRow(4, double.IsFinite(card.MemUsed) ? $"{card.MemUsed / 1024:0.0} / {capacity}" : capacity);
                 break;
             case Comp.Cpu:
                 CompModel.Text = string.IsNullOrEmpty(metrics.CpuName) ? L.T("Процессор") : HardwareInfo.ShortCpu(metrics.CpuName);

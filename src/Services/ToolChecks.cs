@@ -78,6 +78,7 @@ internal static class ToolChecks
         Check("Заголовок диагностики обновляется при появлении и снятии замечаний", MainWindow.DiagnosticHeading(0, 0) == "Всё в порядке"
             && MainWindow.DiagnosticHeading(0, 1) == "Есть замечания" && MainWindow.DiagnosticHeading(1, 2).Contains("серьёзные"));
         CheckDiskSpace(Check);
+        CheckGraphicsCards(Check);
         Check("Ни одна категория удаления не выбрана заранее", Cleaner.BuildItems().All(i => !i.Selected));
         Check("Автоочистка требует явного выбора", Cleaner.WeeklyItems(new AppSettings()).Count == 0);
         static CleanupResult Run(Func<long> clean) => CleanupResult.Run(new CleanItem { Title = "Кэш", Bytes = 100, Clean = clean });
@@ -94,6 +95,35 @@ internal static class ToolChecks
         Check("Уменьшение свободного места и неизвестный размер показываются отдельно",
             CleanupResult.SpaceChange("C", 200, 100).Contains("уменьшилось") && CleanupResult.SpaceChange("C", null, 300).Contains("Не удалось"));
         return string.Join(Environment.NewLine, lines);
+    }
+
+    private static void CheckGraphicsCards(Action<string, bool> check)
+    {
+        var a = new KmtAdapter { LuidLow = 1, Name = "NVIDIA GeForce RTX 5070" };
+        var b = new KmtAdapter { LuidLow = 2, Name = "NVIDIA GeForce RTX 3060" };
+        var cold = new GpuSample { Name = a.Name, Id = "2B", Temp = 44, Load = 76 };
+        var hot = new GpuSample { Name = b.Name, Id = "04", Temp = 94, Load = 1 };
+        var cards = Metrics.MatchCards([a, b], [a.ToAdapter(), b.ToAdapter()], [hot, cold]);
+        check("Разный порядок адаптеров Windows и NVIDIA не меняет показания местами",
+            cards.SequenceEqual([cold, hot]));
+        var findings = Diagnostics.GpuFindings(cards);
+        check("Перегрев второй карты виден отдельно от первой и не снижает оценку за разовый замер",
+            findings.Any(f => f.Level == Severity.Bad && f.Detail.Contains("3060")) &&
+            findings.Any(f => f.Level == Severity.Ok && f.Detail.Contains("5070")) &&
+            HealthScore.Compute(findings, [], DateTime.Now).Score == 100);
+        var links = HardwareChecks.ParseNvidiaLinks(
+            "RTX 3060, 04, 3, 4, 4, 4, 16, N/A\nRTX 5070, 2B, 4, 5, 4, 16, 16, 72",
+            "GPU 2B\n BAR1 Memory Usage\n Total : 16384 MiB\nGPU 04\n BAR1 Memory Usage\n Total : 256 MiB");
+        check("Шина, BAR1 и температура видеопамяти сопоставлены с конкретной картой",
+            links.Count == 2 && links[0].Bar1Mb == 256 && links[0].CurWidth == 4 && double.IsNaN(links[0].MemoryTemp) &&
+            links[1].Bar1Mb == 16384 && links[1].CurWidth == 16 && links[1].MemoryTemp == 72);
+        b.Name = hot.Name = a.Name;
+        var twins = Metrics.MatchCards([a, b], [a.ToAdapter(), b.ToAdapter()], [cold, hot]);
+        check("Две одинаковые модели остаются отдельными устройствами", twins.Count == 2 && twins[0].Id != twins[1].Id);
+        var intel = new KmtAdapter { LuidLow = 3, Name = "Intel UHD Graphics" };
+        var mixed = Metrics.MatchCards([intel, a], [], [cold]);
+        check("Встроенная графика без датчиков остаётся в списке без показаний другой карты",
+            mixed.Count == 2 && mixed[0].Id == intel.Key && double.IsNaN(mixed[0].Temp) && mixed[1] == cold);
     }
 
     private static void CheckDiskSpace(Action<string, bool> check)

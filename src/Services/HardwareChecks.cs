@@ -41,6 +41,8 @@ public sealed class GpuLink
     public int Gen, GpuMaxGen, HostMaxGen;
     /// <summary>Окно BAR1, МиБ (NVIDIA); больше 256 — Resizable BAR включён. 0 — не читается.</summary>
     public int Bar1Mb;
+    public string Bus = "";
+    public double MemoryTemp = double.NaN;
 }
 
 /// <summary>Оценка пиковой нагрузки на блок питания.</summary>
@@ -236,79 +238,122 @@ public static class HardwareChecks
     }
 
     /// <summary>Шина главной видеокарты: Windows (ширина) + nvidia-smi (поколение, Resizable BAR). laptop — nvidia-smi не будит отдельную видеокарту ноутбука.</summary>
-    /// <summary>Главная (отдельная) видеокарта: имя, производитель и её запись PCI. false — отдельной видеокарты нет.</summary>
-    private static bool MainGpuPci(bool fresh, out string name, out string vendor, out PciLink pci)
-    {
-        name = vendor = ""; pci = null;
-        var adapters = Kmt.Enumerate();
-        var main = adapters.Where(a => !GpuVendors.IsVirtual(a.Name)).Select(a => (K: a, A: a.ToAdapter())).OrderBy(x => x.A.Integrated ? 1 : 0).ThenByDescending(x => x.A.VramGb).FirstOrDefault();
-        if (main.K == null || main.A.Integrated) return false;
-        name = main.K.Name; vendor = main.K.Vendor;
-        string ven = main.K.VendorId.ToString("X4"), dev = main.K.DeviceId.ToString("X4");
-        pci = ReadPci(fresh).FirstOrDefault(p => p.BaseClass == 3 && p.Instance.Contains("VEN_" + ven, StringComparison.OrdinalIgnoreCase) && p.Instance.Contains("DEV_" + dev, StringComparison.OrdinalIgnoreCase));
-        return true;
-    }
-
     private sealed class LinkUnderLoad { public string Instance { get; set; } = ""; public int Width { get; set; } public int Max { get; set; } public DateTime At { get; set; } }
-    private static string LinkFile => Path.Combine(SessionStore.Folder, "gpu-link-smi.json");
+    private static string LinkFile => Path.Combine(SessionStore.Folder, "gpu-links-smi.json");
 
-    /// <summary>
-    /// Замер ширины шины во время игры (запись сессии зовёт один раз за игру, когда видеокарта загружена). Свойство устройства Windows
-    /// для этого не годится — это снимок с момента включения, поэтому только NVIDIA, по её nvidia-smi: он отвечает, какая ширина сейчас.
-    /// </summary>
+    // Адрес на шине и модель связывают проверку в игре с конкретной картой даже при двух одинаковых GPU.
+    private static string LinkKey(string name, string bus) => name + "@" + bus;
+
     public static void RecordLinkUnderLoad()
     {
         try
         {
-            if (!MainGpuPci(true, out _, out string vendor, out var pci) || pci == null || vendor != "NVIDIA") return;
-            var (code, outp) = Shell.Run("nvidia-smi", "--query-gpu=pcie.link.width.current,pcie.link.width.max,utilization.gpu --format=csv,noheader,nounits", 8000);
-            var f = (outp ?? "").Split('\n').Select(x => x.Trim()).FirstOrDefault(x => x.Length > 0)?.Split(',').Select(x => x.Trim()).ToArray();
-            int N(int i) => f != null && i < f.Length && int.TryParse(f[i], NumberStyles.Integer, CultureInfo.InvariantCulture, out int v) ? v : 0;
-            if (code != 0 || N(0) <= 0 || N(1) <= 0 || N(2) < 30) return;      // к этому моменту нагрузка могла уже спасть
-            var rec = new LinkUnderLoad { Instance = pci.Instance, Width = N(0), Max = N(1), At = DateTime.Now };
-            AtomicFile.WriteAllText(LinkFile, JsonSerializer.Serialize(rec));
-            Log.Info($"шина видеокарты в игре: x{rec.Width} из x{rec.Max}");
+            if (!Kmt.Enumerate().Any(a => a.Vendor == "NVIDIA")) return;
+            var (code, output) = Shell.Run("nvidia-smi", "--query-gpu=name,pci.bus_id,pcie.link.width.current,pcie.link.width.max,utilization.gpu --format=csv,noheader,nounits", 8000);
+            if (code != 0) return;
+            var saved = ReadLinksUnderLoad();
+            bool changed = false;
+            foreach (var line in output.Split('\n'))
+            {
+                var f = line.Split(',', StringSplitOptions.TrimEntries);
+                if (f.Length < 5 || !int.TryParse(f[2], out int width) || !int.TryParse(f[3], out int max) ||
+                    !int.TryParse(f[4], out int load) || width <= 0 || max <= 0 || load < 30) continue;
+                string key = LinkKey(f[0], f[1]);
+                saved.RemoveAll(x => x.Instance == key);
+                saved.Add(new LinkUnderLoad { Instance = key, Width = width, Max = max, At = DateTime.Now });
+                changed = true;
+            }
+            if (changed) AtomicFile.WriteAllText(LinkFile, JsonSerializer.Serialize(saved));
         }
         catch (Exception ex) { Log.Error("шина видеокарты в игре", ex); }
     }
 
-    private static LinkUnderLoad ReadLinkUnderLoad()
+    private static List<LinkUnderLoad> ReadLinksUnderLoad()
     {
-        try { return File.Exists(LinkFile) ? JsonSerializer.Deserialize<LinkUnderLoad>(File.ReadAllText(LinkFile)) : null; }
-        catch { return null; }
+        try { return File.Exists(LinkFile) ? JsonSerializer.Deserialize<List<LinkUnderLoad>>(File.ReadAllText(LinkFile)) ?? [] : []; }
+        catch { return []; }
     }
 
-    public static GpuLink ReadGpuLink(bool isLaptop)
+    internal static List<GpuLink> ParseNvidiaLinks(string csv, string memory)
     {
-        if (!MainGpuPci(false, out string gpuName, out string gpuVendor, out var pci)) return null;
-        var g = new GpuLink { Name = gpuName, Vendor = gpuVendor };
-        if (pci != null)
+        var links = new List<GpuLink>();
+        var blocks = Regex.Split(memory ?? "", @"(?m)^GPU\s+");
+        foreach (var line in (csv ?? "").Split('\n'))
         {
-            g.CurWidth = pci.CurWidth; g.MaxWidth = pci.MaxWidth;
-            // Замер в игре — той же видеокарты в том же слоте (у переставленной другой номер устройства в Windows).
-            var seen = ReadLinkUnderLoad();
-            if (seen != null && seen.Width > 0 && string.Equals(seen.Instance, pci.Instance, StringComparison.OrdinalIgnoreCase)) { g.LoadWidth = seen.Width; g.LoadAt = seen.At; }
-        }
-        if (g.Vendor == "NVIDIA" && !isLaptop)
-        {
-            // Температура видеопамяти — тем же запуском (разбор Михаила, P-13): «Диагностика» спрашивает её сразу после шины.
-            var (code, outp) = Shell.Run("nvidia-smi", "--query-gpu=pcie.link.gen.max,pcie.link.gen.gpumax,pcie.link.gen.hostmax,pcie.link.width.current,pcie.link.width.max,temperature.memory --format=csv,noheader,nounits", 8000);
-            // Старый драйвер не знает temperature.memory и отвергает весь запрос — тогда без неё, как раньше.
-            if (code != 0) (code, outp) = Shell.Run("nvidia-smi", "--query-gpu=pcie.link.gen.max,pcie.link.gen.gpumax,pcie.link.gen.hostmax,pcie.link.width.current,pcie.link.width.max --format=csv,noheader,nounits", 8000);
-            var first = (outp ?? "").Split('\n').Select(x => x.Trim()).FirstOrDefault(x => x.Length > 0) ?? "";
-            var f = first.Split(',').Select(x => x.Trim()).ToArray();
-            int N(int i) => i < f.Length && int.TryParse(f[i], NumberStyles.Integer, CultureInfo.InvariantCulture, out int v) ? v : 0;
-            if (code == 0 && f.Length >= 5)
+            var f = line.Split(',', StringSplitOptions.TrimEntries);
+            if (f.Length < 7 || f[0] == "" || f[1] == "") continue;
+            int N(int i) => int.TryParse(f[i], NumberStyles.Integer, CultureInfo.InvariantCulture, out int v) ? v : 0;
+            string block = blocks.FirstOrDefault(b => b.Split('\n')[0].Trim().Equals(f[1], StringComparison.OrdinalIgnoreCase));
+            links.Add(new GpuLink
             {
-                g.Gen = N(0); g.GpuMaxGen = N(1); g.HostMaxGen = N(2);
-                if (g.CurWidth == 0) { g.CurWidth = N(3); g.MaxWidth = N(4); }
-                smiMemTemp = f.Length >= 6 && double.TryParse(f[5], NumberStyles.Float, CultureInfo.InvariantCulture, out double mt) && mt > 0 ? mt : double.NaN;
-                smiMemTempAt = DateTime.UtcNow;
-            }
-            var (c2, q) = Shell.Run("nvidia-smi", "-q -d MEMORY", 8000);
-            if (c2 == 0) g.Bar1Mb = ParseBar1(q);
+                Name = f[0], Bus = f[1], Vendor = "NVIDIA", Gen = N(2), GpuMaxGen = N(3), HostMaxGen = N(4),
+                CurWidth = N(5), MaxWidth = N(6), Bar1Mb = ParseBar1(block),
+                MemoryTemp = f.Length > 7 && double.TryParse(f[7], NumberStyles.Float, CultureInfo.InvariantCulture, out double t) && t > 0 ? t : double.NaN
+            });
         }
-        return g;
+        return links;
+    }
+
+    internal static List<GpuLink> ReadGpuLinks(bool isLaptop)
+    {
+        var adapters = Kmt.Enumerate().Where(a => !a.Integrated && !GpuVendors.IsVirtual(a.Name)).ToList();
+        var links = new List<GpuLink>();
+        if (!isLaptop && adapters.Any(a => a.Vendor == "NVIDIA"))
+        {
+            const string query = "--query-gpu=name,pci.bus_id,pcie.link.gen.max,pcie.link.gen.gpumax,pcie.link.gen.hostmax,pcie.link.width.current,pcie.link.width.max";
+            const string format = " --format=csv,noheader,nounits";
+            var (code, output) = Shell.Run("nvidia-smi", query + ",temperature.memory" + format, 8000);
+            if (code != 0) (code, output) = Shell.Run("nvidia-smi", query + format, 8000);
+            if (code == 0)
+            {
+                var (status, memory) = Shell.Run("nvidia-smi", "-q -d MEMORY", 8000);
+                links = ParseNvidiaLinks(output, status == 0 ? memory : "");
+                var saved = ReadLinksUnderLoad();
+                foreach (var link in links)
+                {
+                    var seen = saved.FirstOrDefault(x => x.Instance == LinkKey(link.Name, link.Bus) && x.Max == link.MaxWidth);
+                    if (seen != null) { link.LoadWidth = seen.Width; link.LoadAt = seen.At; }
+                }
+            }
+        }
+
+        // Для остальных карт — данные PCI из Windows. Каждую запись используем только один раз.
+        var pci = ReadPci().Where(p => p.BaseClass == 3).ToList();
+        var matched = links.ToList();
+        foreach (var a in adapters)
+        {
+            var row = matched.FirstOrDefault(g => g.Name.Equals(a.Name, StringComparison.OrdinalIgnoreCase));
+            if (row != null) { matched.Remove(row); continue; }
+            var p = pci.FirstOrDefault(x => x.Instance.Contains($"VEN_{a.VendorId:X4}&DEV_{a.DeviceId:X4}", StringComparison.OrdinalIgnoreCase));
+            if (p != null) pci.Remove(p);
+            links.Add(new GpuLink { Name = a.Name, Vendor = a.Vendor, CurWidth = p?.CurWidth ?? 0, MaxWidth = p?.MaxWidth ?? 0 });
+        }
+        return links;
+    }
+
+    private static IEnumerable<HwFinding> CheckGpuLinks(bool laptop, bool checkMemory)
+    {
+        var links = ReadGpuLinks(laptop);
+        foreach (var link in links)
+        {
+            var items = GpuLinkFindings(laptop, link);
+            if (checkMemory)
+            {
+                double temp = link.MemoryTemp;
+                if (links.Count == 1 && double.IsNaN(temp)) temp = ReadVramTemp(laptop);
+                if (VramTempFinding(temp, link.Name) is { } finding) items.Add(finding);
+            }
+            foreach (var item in items)
+            {
+                if (links.Count > 1)
+                {
+                    string label = HardwareInfo.ShortGpu(link.Name);
+                    if (links.Count(g => g.Name == link.Name) > 1) label += " " + link.Bus;
+                    item.Detail = label + " · " + item.Detail;
+                }
+                yield return item;
+            }
+        }
     }
 
     /// <summary>Размер BAR1 из «nvidia-smi -q -d MEMORY», МиБ; 0 — не найден.</summary>
@@ -347,24 +392,8 @@ public static class HardwareChecks
     {
         double ab = Afterburner.MemTempC();           // MSI Afterburner видит память и у части карт, где драйвер молчит
         if (isLaptop || GpuVendors.MainVendor != "NVIDIA") return ab;
-        double drv = ReadVramTempDriver();
+        double drv = NvMemoryTemp();
         return double.IsNaN(drv) ? ab : drv;
-    }
-
-    /// <summary>temperature.memory из запуска nvidia-smi в <see cref="ReadGpuLink"/> (NaN — «N/A»): второй запуск не нужен.</summary>
-    private static double smiMemTemp = double.NaN;
-    private static DateTime smiMemTempAt = DateTime.MinValue;
-
-    private static double ReadVramTempDriver()
-    {
-        if ((DateTime.UtcNow - smiMemTempAt).TotalSeconds < 30) return double.IsNaN(smiMemTemp) ? NvMemoryTemp() : smiMemTemp;
-        try
-        {
-            var (code, outp) = Shell.Run("nvidia-smi", "--query-gpu=temperature.memory --format=csv,noheader,nounits", 6000);
-            if (code == 0 && double.TryParse((outp ?? "").Trim().Split('\n')[0].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double t) && t > 0) return t;
-        }
-        catch { }
-        return NvMemoryTemp();
     }
 
     // ================================================================== 4. игры на жёстком диске
@@ -640,8 +669,7 @@ public static class HardwareChecks
             return new[] { From(MemoryProfile.Speed(mem)), From(MemoryProfile.Channels(mem)) };
         });
         Try(() => { var (s, has, name) = ReadScreens(); return new[] { MonitorFinding(lap, has, name, s) }; });
-        Try(() => GpuLinkFindings(lap, ReadGpuLink(lap)));
-        Try(() => { var g = MainGpuName(); return new[] { VramTempFinding(ReadVramTemp(lap), g) }; });
+        Try(() => CheckGpuLinks(lap, checkMemory: true));
         Try(() =>
         {
             var disks = metrics?.Disks is { Count: > 0 } md ? md : Metrics.QueryDisks();
@@ -685,7 +713,7 @@ public static class HardwareChecks
         void Try(Func<IEnumerable<HwFinding>> f) { try { all.AddRange(f().Where(x => x != null && x.Important)); } catch { } }
         bool lap = r.IsLaptop;
         Try(() => { var (s, has, name) = ReadScreens(); return new[] { MonitorFinding(lap, has, name, s) }; });
-        Try(() => GpuLinkFindings(lap, ReadGpuLink(lap)));
+        Try(() => CheckGpuLinks(lap, checkMemory: false));
         Try(() => DiskFindings(new List<PhysDisk>(r.Disks.Select(d => new PhysDisk { Name = d.Name, Media = d.Media, BusType = d.Bus, Letters = d.Letters.Select(x => x.TrimEnd(':')).ToList() })), TrimDisabled(), new List<PciLink>(), r.IsAdmin));
         Try(() =>
         {
@@ -840,7 +868,7 @@ public static class HardwareChecks
         catch (Exception ex) { sb.AppendLine("  экраны: ошибка " + ex.Message); }
         foreach (var p in ReadPci())
             sb.AppendLine($"  PCI {p.BaseClass}/{p.SubClass}: {p.Name}{(p.Child.Length > 0 ? " → " + p.Child : "")} — x{p.CurWidth} из x{p.MaxWidth}, поколение {p.CurGen} из {p.MaxGen}");
-        var gl = ReadGpuLink(lap);
+        var gl = ReadGpuLinks(lap).FirstOrDefault();
         sb.AppendLine(gl == null ? "  шина видеокарты: отдельной видеокарты нет" : $"  шина видеокарты: {gl.Name} x{gl.CurWidth}/x{gl.MaxWidth}, договорились {gl.Gen}, карта {gl.GpuMaxGen}, плата {gl.HostMaxGen}, BAR1 {gl.Bar1Mb} МиБ");
         foreach (var f in GpuLinkFindings(lap, gl)) sb.AppendLine($"    [{f.Level}] {f.Title}");
         double vt = ReadVramTemp(lap);

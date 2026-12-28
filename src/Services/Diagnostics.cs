@@ -262,30 +262,7 @@ public static class Diagnostics
                 L.T("При просадках оставалось меньше 0,8 ГБ свободной памяти. Перед игрой закройте ненужные фоновые приложения."),
                 link: "tab:Оптимизация", linkText: L.T("Посмотреть расход памяти по приложениям"));
 
-        // --- Видеокарта ---
-        var gpu = metrics.Gpu;
-        bool gpuSilent = gpu.At == DateTime.MinValue;
-        if (double.IsNaN(gpu.Temp)) Add(Severity.Info, gpuSilent ? L.T("Нет данных о видеокарте") : L.T("Температура видеокарты недоступна"),
-            gpuSilent ? (gpu.Source == "" && GameTuning.IsNvidia ? L.T("Утилита nvidia-smi не ответила.") : L.T("Windows пока не отдала показания видеокарты."))
-                : L.T("Драйвер этой видеокарты не сообщает Windows её температуру — так бывает у встроенной графики и старых драйверов. Загрузку и видеопамять программа всё равно показывает."));
-        else
-        {
-            // У ноутбуков видеокарта рассчитана на 87–90 °C (тот же порог, что в отчёте сессии).
-            if (gpu.Temp >= (LaptopCheck.Applies ? 90 : 86)) Add(Severity.Bad, L.T("Видеокарта перегревается"), LaptopCheck.Applies ? LaptopCheck.CoolingTip() : L.T("Проверьте вентиляторы и обдув корпуса."), $"{gpu.Temp:0} °C");
-            else if (gpu.Temp >= 80) Add(Severity.Warn, L.T("Видеокарта горячая"), L.T("Под нагрузкой это допустимо, в простое — нет."), $"{gpu.Temp:0} °C");
-            else Add(Severity.Ok, L.T("Температура видеокарты в норме"), L.F("{0:0} °C, драйвер {1}", gpu.Temp, gpu.Driver));
-
-            if (gpu.Load < 5 && gpu.Power > 30)
-            {
-                if (GameTuning.IsNvidia)
-                    Add(Severity.Warn, L.T("Видеокарта греется в простое"),
-                        L.T("Обычно это общий режим электропитания «максимальная производительность» в драйвере NVIDIA. Поставьте «Обычный», а максимальный оставьте только для игр."),
-                        Watts(gpu.Power), link: "sys:" + GpuVendors.SectionTitle(GpuVendors.MainVendor), linkText: L.T("Открыть настройки видеокарты для игр"));
-                else
-                    Add(Severity.Warn, L.T("Видеокарта греется в простое"),
-                        L.T("Обычно это режим максимальной производительности в настройках драйвера видеокарты. Для всех программ поставьте обычный режим, а максимальный оставьте только для игр."), Watts(gpu.Power));
-            }
-        }
+        found.AddRange(GpuFindings(metrics.GpuSnapshot()));
 
         // --- Железо (версия 1.5): частота и каналы памяти, монитор, шина видеокарты, диски, блок питания, пыль ---
         try { found.AddRange(HardwareChecks.Diagnose(metrics, settings)); } catch (Exception ex) { Log.Error("проверка железа", ex); }
@@ -303,6 +280,44 @@ public static class Diagnostics
         if (!Shell.IsAdmin()) Add(Severity.Info, L.T("Программа запущена без прав администратора"), L.T("Часть проверок и действий недоступна."));
 
         return found.OrderBy(x => x.Level).ToList();
+    }
+
+    internal static List<DiagItem> GpuFindings(List<GpuSample> cards)
+    {
+        var findings = new List<DiagItem>();
+        if (cards.Count == 0) cards = [new GpuSample()];
+        for (int i = 0; i < cards.Count; i++)
+        {
+            var gpu = cards[i];
+            string prefix = cards.Count > 1 ? $"№{i + 1} · {gpu.Name}. " : "";
+            void Add(Severity level, string title, string detail, string count = "", string link = "", string linkText = "") =>
+                findings.Add(new DiagFinding { Level = level, Title = title, Detail = prefix + detail,
+                    Count = count, Link = link, LinkText = linkText });
+
+            bool gpuSilent = gpu.At == DateTime.MinValue;
+            if (double.IsNaN(gpu.Temp)) Add(Severity.Info, gpuSilent ? L.T("Нет данных о видеокарте") : L.T("Температура видеокарты недоступна"),
+                gpuSilent ? (gpu.Vendor == "NVIDIA" ? L.T("Утилита nvidia-smi не ответила.") : L.T("Windows пока не отдала показания видеокарты."))
+                    : L.T("Драйвер этой видеокарты не сообщает Windows её температуру — так бывает у встроенной графики и старых драйверов. Загрузку и видеопамять программа всё равно показывает."));
+            else
+            {
+                // У ноутбуков видеокарта рассчитана на 87–90 °C (тот же порог, что в отчёте сессии).
+                if (gpu.Temp >= (LaptopCheck.Applies ? 90 : 86)) Add(Severity.Bad, L.T("Видеокарта перегревается"), LaptopCheck.Applies ? LaptopCheck.CoolingTip() : L.T("Проверьте вентиляторы и обдув корпуса."), $"{gpu.Temp:0} °C");
+                else if (gpu.Temp >= 80) Add(Severity.Warn, L.T("Видеокарта горячая"), L.T("Под нагрузкой это допустимо, в простое — нет."), $"{gpu.Temp:0} °C");
+                else Add(Severity.Ok, L.T("Температура видеокарты в норме"), gpu.Driver == "" ? $"{gpu.Temp:0} °C" : L.F("{0:0} °C, драйвер {1}", gpu.Temp, gpu.Driver));
+
+                if (gpu.Load < 5 && gpu.Power > 30)
+                {
+                    if (gpu.Vendor == "NVIDIA")
+                        Add(Severity.Warn, L.T("Видеокарта греется в простое"),
+                            L.T("Обычно это общий режим электропитания «максимальная производительность» в драйвере NVIDIA. Поставьте «Обычный», а максимальный оставьте только для игр."),
+                            Watts(gpu.Power), link: "sys:" + GpuVendors.SectionTitle(gpu.Vendor), linkText: L.T("Открыть настройки видеокарты для игр"));
+                    else
+                        Add(Severity.Warn, L.T("Видеокарта греется в простое"),
+                            L.T("Обычно это режим максимальной производительности в настройках драйвера видеокарты. Для всех программ поставьте обычный режим, а максимальный оставьте только для игр."), Watts(gpu.Power));
+                }
+            }
+        }
+        return findings;
     }
 
     /// <summary>«93 %» по-русски, «93%» по-английски.</summary>

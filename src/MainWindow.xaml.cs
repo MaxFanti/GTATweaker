@@ -528,7 +528,8 @@ public partial class MainWindow : Window
         if (tick % 2400 == 40 && !watching && Watchdog.IsDue(settings)) RunWatchdog();
         if (tick % 2400 == 120) CheckWeeklyClean();
 
-        alerts.Check(gpuOk ? gpu.Temp : double.NaN, avail);
+        var hottest = metrics.GpuSnapshot().Where(g => double.IsFinite(g.Temp)).MaxBy(g => g.Temp);
+        alerts.Check(hottest?.Temp ?? double.NaN, avail, hottest?.Name);
         tray.SetTooltip(gpuOk
             ? L.F("GTATweaker · видеокарта {0} · свободно {1:0.0} ГБ", double.IsNaN(gpu.Temp) ? gpu.Load.ToString("0") + L.Pick(" %", "%") : $"{gpu.Temp:0} °C", avail)
             : L.F("GTATweaker · свободно {0:0.0} ГБ", avail));

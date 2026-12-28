@@ -595,20 +595,26 @@
                                                     </StackPanel>
                                                 </DockPanel>
                                             </Button>
-                                            <Button Style="{StaticResource HomeButton}" Padding="8,3" Click="Hardware_Click" Tag="{x:Static local:Comp.Gpu}" ToolTip="Открыть показатели компонента">
-                                                <DockPanel>
-                                                    <Border Style="{StaticResource StatusIcon}">
-                                                        <Path Style="{StaticResource Icon}" Data="{StaticResource IcoGpu}" Stroke="#7FB3FF"/>
-                                                    </Border>
-                                                    <Path DockPanel.Dock="Right" Style="{StaticResource DetailArrow}" Margin="15,0,4,0"/>
-                                                    <TextBlock x:Name="GpuPercent" DockPanel.Dock="Right" Text="—" Width="63" TextAlignment="Right" FontWeight="SemiBold" FontSize="18" VerticalAlignment="Center"/>
-                                                    <local:UsageTrace x:Name="GpuTrace" DockPanel.Dock="Right" Width="126" Height="33" Margin="9,0,0,0" LineColor="#79AEFF" VerticalAlignment="Center"/>
-                                                    <StackPanel VerticalAlignment="Center">
-                                                        <TextBlock Text="Видеокарта" FontWeight="SemiBold" FontSize="14.5"/>
-                                                        <TextBlock Text="{Binding [1].Model}" Style="{StaticResource Muted}" FontWeight="Normal" FontSize="13" Margin="0,2,0,0"/>
-                                                    </StackPanel>
-                                                </DockPanel>
-                                            </Button>
+                                            <ItemsControl x:Name="GpuRows" Tag="54">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <Button Style="{StaticResource HomeButton}" Padding="8,3" Click="Hardware_Click" Tag="{Binding Comp}" Height="{Binding Tag, RelativeSource={RelativeSource AncestorType=ItemsControl}}" ToolTip="{Binding Model}">
+                                                            <DockPanel>
+                                                                <Border Style="{StaticResource StatusIcon}">
+                                                                    <Path Style="{StaticResource Icon}" Data="{StaticResource IcoGpu}" Stroke="#7FB3FF"/>
+                                                                </Border>
+                                                                <Path DockPanel.Dock="Right" Style="{StaticResource DetailArrow}" Margin="15,0,4,0"/>
+                                                                <TextBlock DockPanel.Dock="Right" Text="{Binding Percent}" Width="63" TextAlignment="Right" FontWeight="SemiBold" FontSize="18" VerticalAlignment="Center"/>
+                                                                <ContentPresenter Content="{Binding Trace}" DockPanel.Dock="Right" Width="126" Height="33" Margin="9,0,0,0" VerticalAlignment="Center"/>
+                                                                <StackPanel VerticalAlignment="Center">
+                                                                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="14.5"/>
+                                                                    <TextBlock Text="{Binding Model}" Style="{StaticResource Muted}" TextTrimming="CharacterEllipsis" FontWeight="Normal" FontSize="13" Margin="0,2,0,0"/>
+                                                                </StackPanel>
+                                                            </DockPanel>
+                                                        </Button>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
                                             <Button Style="{StaticResource HomeButton}" Padding="8,3" Click="Hardware_Click" Tag="{x:Static local:Comp.Ram}" ToolTip="Открыть показатели компонента">
                                                 <DockPanel>
                                                     <Border Style="{StaticResource StatusIcon}">
@@ -619,7 +625,7 @@
                                                     <local:UsageTrace x:Name="RamTrace" DockPanel.Dock="Right" Width="126" Height="33" Margin="9,0,0,0" LineColor="#B495FA" VerticalAlignment="Center"/>
                                                     <StackPanel VerticalAlignment="Center">
                                                         <TextBlock Text="Память" FontWeight="SemiBold" FontSize="14.5"/>
-                                                        <TextBlock Text="{Binding [2].Model}" Style="{StaticResource Muted}" FontWeight="Normal" FontSize="13" Margin="0,2,0,0"/>
+                                                        <TextBlock Text="{Binding [1].Model}" Style="{StaticResource Muted}" FontWeight="Normal" FontSize="13" Margin="0,2,0,0"/>
                                                     </StackPanel>
                                                 </DockPanel>
                                             </Button>

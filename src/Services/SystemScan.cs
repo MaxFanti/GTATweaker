@@ -475,21 +475,22 @@ public static class SystemScan
         }
         c.Passport(L.T("Видеокарта"), string.Join("\n", lines));
 
-        var main = r.Gpus[0];
         if (r.Gpus.Any(g => g.Basic))
             c.Add(Severity.Bad, L.T("Не установлен драйвер видеокарты"),
                 L.T("Windows работает через «Базовый видеоадаптер»: игры не запустятся или будут идти очень медленно. Скачайте драйвер на сайте производителя видеокарты или ноутбука."));
-        else if (main.DriverDate > DateTime.MinValue && GpuDriver.PlausibleDate(main.DriverDate))
+        foreach (var card in r.Gpus.Where(g => !g.Basic && g.DriverDate > DateTime.MinValue && GpuDriver.PlausibleDate(g.DriverDate)))
         {
-            int days = (int)(DateTime.Now - main.DriverDate).TotalDays;
+            int days = (int)(DateTime.Now - card.DriverDate).TotalDays;
             if (days > 365)
                 c.AddSection(Severity.Warn, L.T("Драйвер видеокарты старше года"),
-                    L.F("Драйвер {0} от {1:d}. В новых версиях — исправления и оптимизации для свежих игр. Вышла ли новая, видно в разделе «Драйверы».", main.Name, main.DriverDate), DriverCheck.SectionTitle);
+                    L.F("Драйвер {0} от {1:d}. В новых версиях — исправления и оптимизации для свежих игр. Вышла ли новая, видно в разделе «Драйверы».", card.Name, card.DriverDate), DriverCheck.SectionTitle);
             else if (days > 183)
                 c.AddSection(Severity.Info, L.T("Драйверу видеокарты больше полугода"),
-                    L.F("Драйвер {0} от {1:d}. Вышла ли новая версия, видно в разделе «Драйверы».", main.Name, main.DriverDate), DriverCheck.SectionTitle);
+                    L.F("Драйвер {0} от {1:d}. Вышла ли новая версия, видно в разделе «Драйверы».", card.Name, card.DriverDate), DriverCheck.SectionTitle);
         }
 
+        if (r.Gpus.Count > 1) return string.Join(" · ", r.Gpus.Select(g => HardwareInfo.ShortGpu(g.Name)));
+        var main = r.Gpus[0];
         string vr = main.VramBytes >= 256L << 20 ? " · " + GbText(main.VramBytes / Fmt.Gib) : "";
         return Regex.Replace(main.Name, @"^(NVIDIA|AMD|Intel)\s+", "") + vr;
     }

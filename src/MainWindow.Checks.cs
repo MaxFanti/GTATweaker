@@ -74,18 +74,17 @@ public partial class MainWindow
             int applyRequests = 0;
             GtaTarget Reopen() => files.Initial(AppSettings.Load().Get(GraphicsTargetKey));
             GtaProfile requested = null;
-            window.HardwareSummary.DataContext = new[]
-            {
-                new CompVm { Model = "Ryzen 5 5600" }, new CompVm { Model = "GeForce RTX 4060" }, new CompVm { Model = "9,3 из 16 ГБ" }
-            };
+            window.InitComponents();
+            window.compItems[0].Model = "Ryzen 5 5600";
+            window.compItems[1].Model = "9,3 из 16 ГБ";
+            window.UpdateGpuRows([new GpuSample { Name = "GeForce RTX 4060", Load = 7 }]);
             for (int n = 0; n < 24; n++)
             {
                 window.CpuTrace.Push(22 + n % 6 * 3 + 9 * Math.Sin(n));
-                window.GpuTrace.Push(7 + n % 7 + 4 * Math.Cos(n));
+                window.gpuRows[0].Trace.Push(7 + n % 7 + 4 * Math.Cos(n));
                 window.RamTrace.Push(56 + 2 * Math.Sin(n / 2.0));
             }
             window.CpuPercent.Text = "29%";
-            window.GpuPercent.Text = "7%";
             window.RamPercent.Text = "58%";
             window.UpdateSheetNo();
             var graphics = new XElement("graphics", GtaProfile.Options.Select(o =>
@@ -114,6 +113,36 @@ public partial class MainWindow
             Check("Обзор распознал профиль «Баланс»", editor.Ready && editor.Selection == 2 && editor.Pending == 0 &&
                 editor.Target == files.Legacy && window.GamePicker.Legacy.IsChecked == true &&
                 window.RestoreProfile.IsEnabled && window.HomeScroll.ScrollableHeight < 2);
+
+            var firstCard = new GpuSample { Id = "04", Name = "NVIDIA GeForce RTX 3060", Load = 7, Temp = 38,
+                MemTotal = 12288, MemUsed = 600, Driver = "621.47", At = DateTime.Now };
+            var secondCard = new GpuSample { Id = "2B", Name = "NVIDIA GeForce RTX 5070", Load = 61, Temp = 58,
+                MemTotal = 12227, MemUsed = 4100, Driver = "621.47", At = DateTime.Now };
+            window.UpdateGpuRows([firstCard, secondCard]);
+            for (int n = 0; n < 24; n++)
+                foreach (var row in window.gpuRows) row.Trace.Push(row.Card.Load + 5 * Math.Sin(n / 2.0));
+            Render("overview-two-gpus", 1200, 820);
+            var buttons = Find<Button>(window.GpuRows).ToList();
+            Check("Два отдельных графика и две кнопки видеокарт с разной нагрузкой",
+                buttons.Count == 2 && Find<UsageTrace>(window.GpuRows).Count() == 2 &&
+                Find<TextBlock>(window.GpuRows).Select(t => t.Text).Intersect(["RTX 3060", "RTX 5070", "7%", "61%"]).Count() == 4);
+            window.metrics.GpuInventory = [new() { Name = firstCard.Name, Pnp = firstCard.Id, VramGb = 12 },
+                new() { Name = secondCard.Name, Pnp = secondCard.Id, VramGb = 12 }];
+            window.metrics.Gpu = secondCard;
+            buttons[1].RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            Render("hardware-two-gpus", 1200, 820);
+            Check("По второй кнопке открываются датчики второй карты",
+                window.CompModel.Text == secondCard.Name && window.readings[0].Value.Contains("61") &&
+                window.FactGpu.Text.Contains("3060") && window.FactGpu.Text.Contains("5070"));
+            window.OpenComp(Comp.Gpu, firstCard.Id);
+            Check("Карта без показаний не получает нагрузку активной карты",
+                window.CompModel.Text == firstCard.Name && window.readings[0].Value == "—");
+            window.metrics.GpuInventory = [];
+            window.metrics.Gpu = new();
+            window.ShowHome();
+            window.UpdateGpuRows([new GpuSample { Name = "GeForce RTX 4060", Load = 7 }]);
+            editor.UpdateAdapter("GeForce RTX 4060");
+            editor.UpdateGpuMemory(1130, 8192);
 
             var other = XDocument.Load(path);
             other.Root.Element("graphics").Element("MSAA").SetAttributeValue("value", "0");
